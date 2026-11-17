@@ -94,8 +94,8 @@ Technical decisions made while building (the full list is in the plan doc and th
 5. Packing checklist ✓ (0.5.2, phone-tested 17 Nov 2026)
 6. Itinerary ✓ (0.6.2, phone-tested 17 Nov 2026)
 7. Spending ✓ (0.7.1, phone-tested 17 Nov 2026)
-8. Password lock, notes, polish  ← current
-9. Real test on the owner's own trip
+8. Password lock, notes, polish ✓ (0.8.3, phone-tested 17 Nov 2026)
+9. Real test on the owner's own trip  ← current
 10. Testers
 
 Update the "current" marker when a milestone is finished.

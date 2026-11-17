@@ -18,9 +18,9 @@
 
 ## Fix 0.8.3: the strip stays after "Kas naujo"
 
-Reported on the phone with 0.8.2: after reading Kas naujo and going back, the strip was still on Home. Not reproduced in headless Edge; most likely Home re-read the setting before the save had finished. Now the "seen" state is kept in memory at once, and tapping the strip hides it immediately.
+Reported on the phone with 0.8.2, later found to be a misunderstanding (the strip had gone away). Kept as a safety net: Home could re-read the setting before the save had finished. Now the "seen" state is kept in memory at once, and tapping the strip hides it immediately.
 
 | # | Steps | Expected | Result |
 | --- | --- | --- | --- |
 | 1 | Production mode ([::1]), a trip, last seen 0.8.2. Tap the strip and go Back at once; the footer link and Back; ✕; reload. | The strip shows once ("Lagio 0.8.3"), then never again after any of these. Kas naujo starts with the 0.8.3 fix. | ✔ |
-| 2 | Phone: after this update, tap the strip, read, go back; close and reopen Lagio. | The strip is gone and stays gone. | Phone |
+| 2 | Phone: after this update, tap the strip, read, go back; close and reopen Lagio. | The strip is gone and stays gone. | ✔ phone |
