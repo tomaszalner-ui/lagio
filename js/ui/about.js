@@ -39,7 +39,7 @@ export function About() {
       <p><a class="button button-small" href=${paths.settings()}>${t('settings.exportAll')}</a></p>
 
       <h2 class="page-heading">${t('about.feedbackTitle')}</h2>
-      <p>${t('about.feedbackText')} <${MailLink} /></p>
+      <p>${CONTACT_EMAIL ? html`${t('about.feedbackText')} <${MailLink} />` : t('about.feedbackLater')}</p>
 
       <h2 class="page-heading">${t('about.versionTitle')}</h2>
       <p>${t('app.version', { version: APP_VERSION })} · <a href=${paths.news()}>${t('news.title')}</a></p>
@@ -63,7 +63,7 @@ export function Privacy() {
       <ul class="page-list">
         ${points.map((text, index) => html`<li key=${index}>${text}</li>`)}
       </ul>
-      <p>${t('privacy.contact')} <${MailLink} /></p>
+      ${CONTACT_EMAIL && html`<p>${t('privacy.contact')} <${MailLink} /></p>`}
       <p class="page-updated">${t('privacy.updated', { date: formatDate(PRIVACY_UPDATED, 'medium') })}</p>
     </section>`;
 }

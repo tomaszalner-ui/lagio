@@ -463,6 +463,7 @@
   "about.backupText": "As the data is only on this phone, nothing can bring it back if it is lost (e.g. browser data cleared or a new phone). Export all trips now and then and keep the file, e.g. in Google Drive or e-mail. To restore: \"Import trip\" on the home screen.",
   "about.feedbackTitle": "Feedback",
   "about.feedbackText": "Found a bug or have an idea? Write to",
+  "about.feedbackLater": "An e-mail address for feedback is coming soon.",
   "about.versionTitle": "Version",
   "privacy.title": "Privacy",
   "privacy.intro": "In short: your trips are yours. Lagio does not see them.",
