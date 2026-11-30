@@ -63,7 +63,7 @@ Technical decisions made while building (the full list is in the plan doc and th
 | Trip stage | Calculated from the dates each time (`getTripStage`); no saved `status` field |
 | Preact version | Stay on 10.x (10.29.8) until 11 has settled; upgrade = swap two vendor files |
 | Persistent storage | Requested when the first trip is saved, not at startup (Firefox shows a popup) |
-| Shared origin with Mokis | Both apps live on tomaszalner-ui.github.io and share storage. Cache names start with `lagio-`, the service worker only deletes `lagio-` caches, and Lagio never clears storage site-wide. Own domain (lagio.lt) before testers |
+| Domain | https://lagio.lt since 30 Nov 2026 (`CNAME` file, GitHub Pages; the old tomaszalner-ui.github.io/lagio/ redirects). Its own origin, so storage is no longer shared with Mokis; data from the old address moves over by export → import. Cache names still start with `lagio-`, the service worker only deletes `lagio-` caches, and Lagio never clears storage site-wide. `CONTACT_EMAIL` (labas@lagio.lt) is a placeholder until a mailbox exists |
 | Trip's own tripId | A trip's `tripId` is its own `id`, so one tripId lookup per store finds everything of a trip |
 | Duplicating a trip | Copies name, places, colour, currency, travelers, budget, the packing list (unticked) and notes; no dates |
 | Document ↔ booking | Only the document's `bookingId` links them; bookings have no `documentIds[]` |

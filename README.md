@@ -41,7 +41,8 @@ Manual test cases are in `docs/tests/`.
 
 1. Run `node tools/update-sw.mjs <new version>` and add a line to `CHANGELOG.md`.
 2. Commit and push to `main`. GitHub Pages publishes it in a minute or two:
-   https://tomaszalner-ui.github.io/lagio/
+   https://lagio.lt (custom domain set by the `CNAME` file; the old address
+   tomaszalner-ui.github.io/lagio/ redirects there)
 3. Open the site on the phone: a "new version available" banner appears. Tap *Update*.
 
 ## Folders
