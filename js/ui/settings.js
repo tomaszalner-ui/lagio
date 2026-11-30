@@ -1,8 +1,9 @@
 // settings.js — "Nustatymai" (#/settings), opened with ⚙ in the top bar:
-// the backup of all trips (export), the language, and "Kas naujo".
-// (Apie Lagio, Privatumas and the exchange-rate switch come in step B.)
+// the backup of all trips (export), the language, the automatic exchange
+// rate switch, and links to Apie Lagio, Privatumas and Kas naujo.
 
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import { autoRatesOn, setAutoRates } from '../rates.js';
 import { html } from './html.js';
 import { useStore } from '../store.js';
 import { t, setLanguage } from '../i18n.js';
@@ -19,6 +20,16 @@ export function Settings() {
   const trips = useStore((s) => s.trips);
   const lang = useStore((s) => s.lang);
   const [exporting, setExporting] = useState(false);
+  const [ratesOn, setRatesOn] = useState(true);
+
+  useEffect(() => {
+    autoRatesOn().then(setRatesOn).catch((error) => console.error(error));
+  }, []);
+
+  function changeRates(on) {
+    setRatesOn(on);
+    setAutoRates(on).catch((error) => console.error(error));
+  }
 
   return html`
     <section class="screen">
@@ -45,7 +56,21 @@ export function Settings() {
         </div>
       </section>
 
-      <a class="settings-link" href=${paths.news()}>${t('news.title')}</a>
+      <section class="settings-card">
+        <h2 class="settings-title">${t('settings.ratesTitle')}</h2>
+        <label class="switch-row" for="auto-rates">
+          <span>${t('settings.ratesLabel')}</span>
+          <input id="auto-rates" class="switch" type="checkbox" role="switch" checked=${ratesOn}
+            onChange=${(event) => changeRates(event.currentTarget.checked)} />
+        </label>
+        <p class="settings-text muted">${t(ratesOn ? 'settings.ratesOnText' : 'settings.ratesOffText')}</p>
+      </section>
+
+      <nav class="settings-links">
+        <a class="settings-link" href=${paths.about()}>${t('about.title')}</a>
+        <a class="settings-link" href=${paths.privacy()}>${t('privacy.title')}</a>
+        <a class="settings-link" href=${paths.news()}>${t('news.title')}</a>
+      </nav>
 
       ${exporting && html`<${ExportDialog} all=${true} onClose=${() => setExporting(false)} />`}
     </section>`;

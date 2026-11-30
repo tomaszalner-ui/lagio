@@ -82,7 +82,7 @@ export function Home() {
       ${archivedCount > 0 && html`
         <a class="archive-link" href=${paths.archive()}>${t('home.archiveLink', { count: archivedCount })}</a>`}
       <p class="app-version">
-        ${t('app.version', { version: APP_VERSION })} · <a href=${paths.news()}>${t('news.link')}</a>
+        ${t('app.version', { version: APP_VERSION })} · <a href=${paths.news()}>${t('news.link')}</a> · <a href=${paths.about()}>${t('about.title')}</a>
       </p>
     </div>
     <input

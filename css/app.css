@@ -2555,3 +2555,82 @@ textarea {
   font-weight: 600;
   color: #7a4a06;
 }
+
+/* ---------- Apie Lagio, Privatumas (about.js), switch (settings.js) ---------- */
+.page-text p {
+  margin-bottom: 10px;
+  line-height: 1.5;
+}
+
+.page-heading {
+  margin: 20px 0 6px;
+  font-size: 18px;
+}
+
+.page-list {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding-left: 20px;
+  line-height: 1.5;
+}
+
+.page-updated {
+  font-size: 14px;
+  color: var(--color-muted);
+}
+
+.page-text a:not(.button) {
+  overflow-wrap: anywhere;
+}
+
+.settings-links {
+  display: grid;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--tap);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* An on/off switch made from a checkbox */
+.switch {
+  flex: none;
+  position: relative;
+  width: 52px;
+  height: 30px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--color-border);
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s;
+}
+
+.switch:checked {
+  background: var(--color-primary);
+}
+
+.switch:checked::after {
+  transform: translateX(22px);
+}

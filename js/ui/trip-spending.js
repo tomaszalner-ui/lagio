@@ -16,7 +16,7 @@ import {
   CATEGORIES, validateExpense, createExpense, updateExpense, deleteExpense, undoDeleteExpense,
   summarize, bookingCosts, groupByDay, defaultExpenseDate, totalsByPayer, budgetUse
 } from '../modules/spending.js';
-import { getRate, toEur } from '../rates.js';
+import { getRate, toEur, autoRatesOn } from '../rates.js';
 import { Field } from './field.js';
 import { EmptyState } from './empty-state.js';
 import { Modal } from './dialog.js';
@@ -125,9 +125,15 @@ function ExpenseDialog({ trip, expense, onClose }) {
     }
     let current = true;
     set('rate', { status: 'loading' });
-    getRate(values.currency, values.date || null).then((found) => {
+    (async () => {
+      // Switched off in Nustatymai: no lookup, the user types the euro amount
+      if (!(await autoRatesOn())) {
+        if (current) set('rate', { status: 'off' });
+        return;
+      }
+      const found = await getRate(values.currency, values.date || null);
       if (current) set('rate', found ? { status: 'ok', ...found } : { status: 'none' });
-    });
+    })();
     return () => { current = false; };
   }, [values.currency, values.date]);
 
@@ -168,6 +174,7 @@ function ExpenseDialog({ trip, expense, onClose }) {
       return t(saved ? 'spending.rate.saved' : 'spending.rate.auto', params);
     }
     if (status === 'none') return t('spending.rate.none');
+    if (status === 'off') return t('spending.rate.off');
     return t('spending.rate.loading');
   }
 
@@ -462,9 +469,11 @@ export function TripSpending({ id }) {
   const bookings = useStore((s) => s.bookings);
   const [dialog, setDialog] = useState(null); // { expense } or {}
   const [budgetOpen, setBudgetOpen] = useState(false);
+  const [ratesOn, setRatesOn] = useState(true); // the switch in Nustatymai
 
   useEffect(() => {
     Promise.all([reloadSpending(id), reloadBookings(id)]).catch((error) => console.error(error));
+    autoRatesOn().then(setRatesOn).catch((error) => console.error(error));
   }, [id]);
 
   const loaded = spending.tripId === id && bookings.tripId === id;
@@ -509,7 +518,7 @@ export function TripSpending({ id }) {
                     <span class="plan-icon"><${TypeIcon} type=${booking.type} /></span>
                     <span class="spend-text">
                       <span class="spend-title">${booking.title}</span>
-                      ${!counted && html`<span class="spend-sub">${t('spending.notCounted')}</span>`}
+                      ${!counted && html`<span class="spend-sub">${t(ratesOn ? 'spending.notCounted' : 'spending.notCountedOff')}</span>`}
                     </span>
                     <span class="spend-amount">
                       ${formatMoney(booking.price, currency)}

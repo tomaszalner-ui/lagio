@@ -24,6 +24,7 @@ import { TripSpending } from './trip-spending.js';
 import { TripNotes, NoteScreen } from './trip-notes.js';
 import { WhatsNew } from './whats-new.js';
 import { Settings } from './settings.js';
+import { About, Privacy } from './about.js';
 import { GearIcon } from './illustrations.js';
 import { BookingForm } from './booking-form.js';
 import { BookingDetail } from './booking-detail.js';
@@ -46,6 +47,8 @@ function Screen({ route }) {
     case 'archive': return html`<${Archive} />`;
     case 'news': return html`<${WhatsNew} />`;
     case 'settings': return html`<${Settings} />`;
+    case 'about': return html`<${About} />`;
+    case 'privacy': return html`<${Privacy} />`;
     case 'tripNew': return html`<${TripForm} />`;
     // key: a different trip gets a fresh form instead of reusing the old one
     case 'tripEdit': return html`<${TripForm} id=${route.params.id} key=${'edit-' + route.params.id} />`;

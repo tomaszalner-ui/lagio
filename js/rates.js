@@ -16,6 +16,20 @@ const API = 'https://api.frankfurter.dev/v1/'; // allowed network call (exchange
 const TIMEOUT_MS = 8000;
 const MAX_SAVED = 300; // keep the saved copy small
 
+// Named on the Privacy page
+export const RATES_SOURCE = { name: 'Frankfurter', host: 'api.frankfurter.dev' };
+
+// The switch in Nustatymai (on unless the user turned it off). Off means no
+// lookups at all: no network request and no saved rates; the user types the
+// euro amount.
+export async function autoRatesOn() {
+  return (await getSetting('autoRates', true)) !== false;
+}
+
+export function setAutoRates(on) {
+  return setSetting('autoRates', Boolean(on));
+}
+
 function todayIso() {
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
@@ -53,6 +67,7 @@ function newestSaved(saved, currency) {
 // The rate for a day (future days use the newest rate). Null when unknown.
 export async function getRate(currency, date) {
   if (!currency || currency === 'EUR') return { rate: 1, date, saved: false };
+  if (!(await autoRatesOn())) return null;
   const today = todayIso();
   const wanted = !date || date >= today ? 'latest' : date;
   const key = currency + ':' + wanted;

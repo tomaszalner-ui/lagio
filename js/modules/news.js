@@ -7,6 +7,7 @@ import { getSetting, setSetting } from '../db.js';
 import { APP_VERSION } from '../version.js';
 
 export const NEWS = [
+  { version: '0.9.1', date: '2026-11-30' },
   { version: '0.9.0', date: '2026-11-30' },
   { version: '0.8.3', date: '2026-11-17' },
   { version: '0.8.2', date: '2026-11-17' },
