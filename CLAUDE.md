@@ -100,7 +100,7 @@ Technical decisions made while building (the full list is in the plan doc and th
 6. Itinerary ✓ (0.6.2, phone-tested 17 Nov 2026)
 7. Spending ✓ (0.7.1, phone-tested 17 Nov 2026)
 8. Password lock, notes, polish ✓ (0.8.3, phone-tested 17 Nov 2026)
-9. Real test on the owner's own trip  ← current
-10. Testers
+9. Real test on the owner's own trip ✓ (trip in late Nov 2026; then moved to lagio.lt, 0.9.2)
+10. Testers (people the owner knows first; feedback to the owner directly)  ← current
 
 Update the "current" marker when a milestone is finished.
