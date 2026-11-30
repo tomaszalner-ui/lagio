@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from './html.js';
 import { t, formatFileSize } from '../i18n.js';
-import { exportTrip, lockTripFile, markExported } from '../transfer.js';
+import { exportTrip, exportAll, lockTripFile, markExported, TripFileError } from '../transfer.js';
 import { Modal } from './dialog.js';
 import { Field } from './field.js';
 import { showToast } from './toast.js';
@@ -81,27 +81,35 @@ function LockForm({ onLock, onCancel }) {
     </form>`;
 }
 
-export function ExportDialog({ trip, onClose }) {
+// trip: export that trip; all: export every trip into one backup file
+export function ExportDialog({ trip, all = false, onClose }) {
   // preparing | ready | lockForm | locking | failed
   const [status, setStatus] = useState('preparing');
   const [file, setFile] = useState(null);      // the plain .lagio file
   const [locked, setLocked] = useState(null);  // the locked one, once made
-  const titleId = useRef('export-title-' + trip.id).current;
+  const [tripIds, setTripIds] = useState([]);  // the trips inside (all)
+  const [failure, setFailure] = useState('');  // text key of the problem
+  const titleId = useRef('export-title-' + (all ? 'all' : trip.id)).current;
 
   useEffect(() => {
     let closed = false;
-    exportTrip(trip.id)
+    const make = all
+      ? exportAll().then((made) => { setTripIds(made.tripIds); return made.file; })
+      : exportTrip(trip.id);
+    make
       .then((made) => {
         if (closed) return;
         setFile(made);
         setStatus('ready');
       })
       .catch((error) => {
-        console.error(error);
-        if (!closed) setStatus('failed');
+        if (closed) return;
+        if (error instanceof TripFileError && error.code === 'tooLarge') setFailure('export.allTooLarge');
+        else console.error(error);
+        setStatus('failed');
       });
     return () => { closed = true; };
-  }, [trip.id]);
+  }, [all, trip && trip.id]);
 
   async function lockWith(password) {
     setStatus('locking');
@@ -118,13 +126,14 @@ export function ExportDialog({ trip, onClose }) {
   const canShare = !!(output && navigator.canShare && navigator.canShare({ files: [output] }));
 
   function done(message) {
-    markExported(trip.id).catch((error) => console.error(error));
+    // A backup of all trips counts as a backup of each of them
+    for (const id of all ? tripIds : [trip.id]) markExported(id).catch((error) => console.error(error));
     showToast({ text: message });
     onClose();
   }
 
   function share() {
-    navigator.share({ files: [output], title: trip.name })
+    navigator.share({ files: [output], title: all ? t('export.allTitle') : trip.name })
       .then(() => done(t('export.shared')))
       .catch((error) => {
         if (error.name === 'AbortError') return; // the user closed the share menu
@@ -145,15 +154,16 @@ export function ExportDialog({ trip, onClose }) {
     done(t('export.downloaded', { name: output.name }));
   }
 
-  let title = t('dashboard.export');
-  let text = t('export.preparing');
+  let title = all ? t('export.allTitle') : t('dashboard.export');
+  let text = all ? t('export.allPreparing') : t('export.preparing');
   if (status === 'ready') {
     title = locked ? t('export.lockedTitle') : t('export.readyTitle');
-    text = t(locked ? 'export.lockedText' : 'export.readyText', { name: output.name, size: formatFileSize(output.size) });
+    const params = { name: output.name, size: formatFileSize(output.size), trips: t('backup.tripCount', { count: tripIds.length }) };
+    text = t(locked ? 'export.lockedText' : all ? 'export.allReadyText' : 'export.readyText', params);
   }
   if (status === 'lockForm') title = t('lock.title');
   if (status === 'locking') text = t('lock.locking');
-  if (status === 'failed') text = t('export.failed');
+  if (status === 'failed') text = t(failure || 'export.failed');
 
   return html`
     <${Modal} open=${true} onClose=${status === 'locking' ? () => {} : onClose} titleId=${titleId}>

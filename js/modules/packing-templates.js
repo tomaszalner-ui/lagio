@@ -7,9 +7,10 @@
 //   perDay: true  -> quantity = number of trip days (at most 7), e.g. socks
 //   quantity: 2   -> a fixed quantity
 // The user's own templates are saved in settings (not per trip), so they are
-// not part of a trip file.
+// not part of a trip file; the backup of all trips carries them.
 
 import { getSetting, setSetting, newId } from '../db.js';
+import { CATEGORIES } from './checklist.js';
 
 export const BUILT_IN_TEMPLATES = [
   {
@@ -163,4 +164,31 @@ export async function deleteOwnTemplate(id) {
 export async function restoreOwnTemplate(template) {
   const templates = await listOwnTemplates();
   if (!templates.some((item) => item.id === template.id)) await setSetting(SETTING, [...templates, template]);
+}
+
+// Own templates from a backup file: only templates whose name is not on this
+// phone yet are added, cleaned up (they come from a file, so nothing is
+// trusted). Returns how many were added.
+export async function importOwnTemplates(incoming) {
+  if (!Array.isArray(incoming) || incoming.length === 0) return 0;
+  const templates = await listOwnTemplates();
+  const names = new Set(templates.map((template) => String(template.name).toLocaleLowerCase()));
+  const added = [];
+  for (const template of incoming.slice(0, 100)) {
+    const name = String((template && template.name) || '').trim().slice(0, 100);
+    if (!name || names.has(name.toLocaleLowerCase()) || !Array.isArray(template.items)) continue;
+    const items = template.items
+      .slice(0, 500)
+      .filter((item) => item && typeof item.text === 'string' && item.text.trim() && CATEGORIES.includes(item.category))
+      .map((item) => ({
+        text: item.text.trim().slice(0, 200),
+        category: item.category,
+        quantity: Number.isInteger(item.quantity) && item.quantity >= 2 && item.quantity <= 99 ? item.quantity : null
+      }));
+    if (!items.length) continue;
+    names.add(name.toLocaleLowerCase());
+    added.push({ id: newId(), name, items });
+  }
+  if (added.length) await setSetting(SETTING, [...templates, ...added]);
+  return added.length;
 }

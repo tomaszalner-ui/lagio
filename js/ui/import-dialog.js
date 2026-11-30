@@ -1,5 +1,7 @@
 // import-dialog.js — "Import trip": checks the chosen .lagio file, shows a
 // short summary, and saves it as a new trip, a copy or a replacement.
+// A backup of all trips shows its trips with a choice for each instead.
+// A locked file asks for its password first.
 // Nothing is saved before the user confirms, and then all or nothing.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -7,7 +9,7 @@ import { html } from './html.js';
 import { reloadTrips } from '../store.js';
 import { t, formatDateRange, formatFileSize, formatTimestamp } from '../i18n.js';
 import { navigate, paths } from '../router.js';
-import { readTripFile, importStatus, importTrip, TripFileError } from '../transfer.js';
+import { readTripFile, importStatus, importTrip, importBackup, TripFileError } from '../transfer.js';
 import { Modal } from './dialog.js';
 import { Field } from './field.js';
 import { showToast } from './toast.js';
@@ -30,6 +32,45 @@ function errorMessage(error) {
   if (error && error.name === 'QuotaExceededError') return t('documents.noSpace');
   console.error(error);
   return t('import.error.failed');
+}
+
+// How many trips of a backup will be saved
+const chosenCount = (choices) => Object.values(choices).filter((mode) => mode !== 'skip').length;
+
+// A backup: every trip with its own choice (new: import or skip; already on
+// this phone: skip, replace or add as a copy)
+function BackupChoices({ state, busy, onChoose }) {
+  const { backup, exists, choices } = state;
+  const { manifest } = backup;
+  const summary = [t('backup.tripCount', { count: backup.bundles.length }), formatFileSize(backup.totalSize)].join(' · ');
+  return html`
+    <p class="modal-text">
+      ${summary}
+      ${typeof manifest.exportedAt === 'string' && html`<br />${t('import.exportedOn', { date: formatTimestamp(manifest.exportedAt) })}`}
+    </p>
+    <ul class="backup-list">
+      ${backup.bundles.map((item) => {
+        const id = item.manifest.tripId;
+        const dates = formatDateRange(item.trip.startDate, item.trip.endDate);
+        const details = [dates, t('bookings.count', { count: item.bookingCount }), t('bookings.attachments', { count: item.documentCount })]
+          .filter(Boolean).join(' · ');
+        const options = exists[id]
+          ? [['skip', 'import.choice.skip'], ['replace', 'import.replace'], ['copy', 'import.asCopy']]
+          : [['replace', 'import.choice.import'], ['skip', 'import.choice.skip']];
+        return html`
+          <li class="backup-item" key=${id}>
+            <label class="backup-name" for=${'choice-' + id}>${item.trip.name}</label>
+            <p class="backup-details">${details}</p>
+            ${exists[id] && html`<p class="backup-exists">${t('import.alreadyHere')}</p>`}
+            <select id=${'choice-' + id} class="input" disabled=${busy} value=${choices[id]}
+              onChange=${(event) => onChoose(id, event.currentTarget.value)}>
+              ${options.map(([mode, key]) => html`<option key=${mode} value=${mode}>${t(key)}</option>`)}
+            </select>
+          </li>`;
+      })}
+    </ul>
+    ${backup.templates.length > 0 && html`
+      <p class="modal-text">${t('import.templates', { count: String(backup.templates.length) })}</p>`}`;
 }
 
 // The password step for a locked file
@@ -63,6 +104,19 @@ export function ImportDialog({ file, onClose }) {
   async function read(password) {
     try {
       const bundle = await readTripFile(file, { password });
+      if (bundle.kind === 'backup') {
+        // Each trip: is it on this phone already? New ones are imported,
+        // existing ones skipped unless the user picks otherwise
+        const exists = {};
+        const choices = {};
+        for (const item of bundle.bundles) {
+          const id = item.manifest.tripId;
+          exists[id] = (await importStatus(item)) === 'exists';
+          choices[id] = exists[id] ? 'skip' : 'replace';
+        }
+        if (!closed.current) setState({ status: 'ready', backup: bundle, exists, choices });
+        return;
+      }
       const exists = (await importStatus(bundle)) === 'exists';
       if (!closed.current) setState({ status: 'ready', bundle, exists });
     } catch (error) {
@@ -100,8 +154,41 @@ export function ImportDialog({ file, onClose }) {
     }
   }
 
+  async function saveBackup() {
+    const { backup, choices } = state;
+    setState({ ...state, status: 'saving' });
+    try {
+      const { tripIds } = await importBackup(backup, choices, {
+        copyName: (name) => t('trips.copyName', { name })
+      });
+      await reloadTrips();
+      onClose();
+      navigate(paths.home());
+      showToast({ text: t('import.doneMany', { count: String(tripIds.length) }) });
+    } catch (error) {
+      setState({ status: 'failed', message: errorMessage(error) });
+    }
+  }
+
   const { status, bundle, exists, message } = state;
   const busy = status === 'saving' || status === 'unlocking';
+
+  if (state.backup && (status === 'ready' || status === 'saving')) {
+    return html`
+      <${Modal} open=${true} onClose=${busy ? () => {} : onClose} titleId=${titleId}>
+        <h2 class="modal-title" id=${titleId}>${t('import.backupTitle')}</h2>
+        <${BackupChoices} state=${state} busy=${busy}
+          onChoose=${(id, mode) => setState({ ...state, choices: { ...state.choices, [id]: mode } })} />
+        ${busy && html`<p class="modal-text" role="status">${t('import.saving')}</p>`}
+        <div class="modal-buttons">
+          <button type="button" class="button" disabled=${busy} onClick=${onClose}>${t('common.cancel')}</button>
+          <button type="button" class="button button-primary" onClick=${saveBackup}
+            disabled=${busy || chosenCount(state.choices) === 0}>
+            ${t('import.confirmCount', { count: String(chosenCount(state.choices)) })}
+          </button>
+        </div>
+      <//>`;
+  }
 
   if (status === 'password' || status === 'unlocking') {
     return html`

@@ -13,6 +13,7 @@ import {
 } from './db.js';
 import { APP_VERSION } from './version.js';
 import { isLocked, lock, unlock, LockError } from './crypto.js';
+import { listOwnTemplates, importOwnTemplates } from './modules/packing-templates.js';
 
 export const FORMAT_VERSION = 1;
 export const FILE_EXTENSION = '.lagio';
@@ -31,6 +32,12 @@ export const EXPORTED_STORES = [
   'notes'
 ];
 
+// '2026-11-16' for file names
+function dayStamp(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
 // 'Roma su draugais' -> 'Roma-su-draugais-2026-11-16.lagio'
 // (letters like ą, č stay; characters phones do not allow in names go)
 export function exportFileName(trip, date = new Date()) {
@@ -39,9 +46,12 @@ export function exportFileName(trip, date = new Date()) {
     .trim()
     .replace(/\s+/g, '-')
     .slice(0, 60) || 'Lagio';
-  const pad = (n) => String(n).padStart(2, '0');
-  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-  return `${base}-${day}${FILE_EXTENSION}`;
+  return `${base}-${dayStamp(date)}${FILE_EXTENSION}`;
+}
+
+// The backup of all trips: 'Lagio-visos-keliones-2026-11-30.lagio'
+export function backupFileName(date = new Date()) {
+  return `Lagio-visos-keliones-${dayStamp(date)}${FILE_EXTENSION}`;
 }
 
 // Makes the .lagio file for one trip. Returns a File (a Blob with a name).
@@ -86,6 +96,50 @@ export async function exportTrip(tripId) {
   return new File([blob], exportFileName(trip), { type: 'application/zip' });
 }
 
+// ---------- the backup of all trips ----------
+// Also a .lagio zip, but with:
+//   backup.json          { app: 'lagio', kind: 'backup', formatVersion,
+//                          appVersion, exportedAt, trips: [{ id, name }],
+//                          packingTemplates: [the user's own templates] }
+//   trips/<id>.lagio     each trip as a normal trip file (see exportTrip)
+// so every trip inside goes through exactly the same checks on import.
+
+const BACKUP_MANIFEST = 'backup.json';
+const BACKUP_ENTRY = /^trips\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.lagio$/i;
+
+// Every trip (archived ones too) and the own packing templates in one file.
+// Returns { file, tripIds }. Errors: noTrips, tooLarge (over LIMITS.file).
+export async function exportAll() {
+  const trips = await list('trips');
+  if (!trips.length) throw new TripFileError('noTrips');
+  const { default: JSZip } = await import('jszip');
+  const zip = new JSZip();
+  const entries = [];
+  let total = 0;
+  for (const trip of trips) {
+    const file = await exportTrip(trip.id);
+    total += file.size;
+    if (total > LIMITS.file) throw new TripFileError('tooLarge');
+    zip.file('trips/' + trip.id + FILE_EXTENSION, file, { compression: 'STORE' });
+    entries.push({ id: trip.id, name: trip.name });
+  }
+  const manifest = {
+    app: 'lagio',
+    kind: 'backup',
+    formatVersion: FORMAT_VERSION,
+    appVersion: APP_VERSION,
+    exportedAt: new Date().toISOString(),
+    trips: entries,
+    packingTemplates: await listOwnTemplates()
+  };
+  zip.file(BACKUP_MANIFEST, JSON.stringify(manifest, null, 2), { compression: 'DEFLATE' });
+  const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/zip' });
+  return {
+    file: new File([blob], backupFileName(), { type: 'application/zip' }),
+    tripIds: entries.map((entry) => entry.id)
+  };
+}
+
 // Locks an exported trip file with a password (see crypto.js). The name
 // gets "-uzrakinta", so it is clear which file needs a password.
 export async function lockTripFile(file, password) {
@@ -108,7 +162,7 @@ export const LIMITS = {
 
 // Problems are reported with a code the screen turns into text:
 //   tooLarge, noSpace, notTripFile, newerVersion, damaged,
-//   locked (a password is needed), wrongPassword
+//   locked (a password is needed), wrongPassword, noTrips (export all)
 export class TripFileError extends Error {
   constructor(code, detail = '') {
     super(code + (detail ? ': ' + detail : ''));
@@ -208,9 +262,11 @@ function checkManifest(manifest) {
   }
 }
 
-// Reads and checks a .lagio file. Returns a "bundle" for the summary and
-// for importTrip(), or throws TripFileError. A locked file needs
-// { password }; without it the error is 'locked'.
+// Reads and checks a .lagio file: one trip, or a backup of all trips.
+// Returns for one trip a "bundle" { kind: 'trip', manifest, trip, … } for the
+// summary and importTrip(); for a backup { kind: 'backup', bundles: [one per
+// trip], templates, … } for importBackup(). Throws TripFileError.
+// A locked file needs { password }; without it the error is 'locked'.
 export async function readTripFile(file, { password } = {}) {
   if (file.size > LIMITS.file) throw new TripFileError('tooLarge');
   await checkFreeSpace(file.size);
@@ -234,7 +290,79 @@ export async function readTripFile(file, { password } = {}) {
   } catch (error) {
     throw new TripFileError('notTripFile', 'not a zip');
   }
+  if (zip.files[BACKUP_MANIFEST]) return readBackupZip(zip, JSZip);
+  return readTripZip(zip);
+}
 
+// A backup: only backup.json, the trips/ folder and trips/<id>.lagio inside;
+// every listed trip present once, read with the same checks as a single trip.
+async function readBackupZip(zip, JSZip) {
+  const fail = (why) => { throw new TripFileError('damaged', why); };
+  const tripEntries = new Map();
+  for (const [path, entry] of Object.entries(zip.files)) {
+    const match = path.match(BACKUP_ENTRY);
+    if (path === BACKUP_MANIFEST || (path === 'trips/' && entry.dir)) continue;
+    if (match && !entry.dir) tripEntries.set(match[1].toLowerCase(), entry);
+    else fail('unexpected entry ' + path);
+  }
+
+  let manifest;
+  try {
+    manifest = JSON.parse(new TextDecoder().decode(await readLimited(zip.files[BACKUP_MANIFEST], LIMITS.manifest)));
+  } catch (error) {
+    if (error instanceof TripFileError) throw error;
+    fail('backup.json is not readable');
+  }
+  if (!manifest || manifest.app !== 'lagio' || manifest.kind !== 'backup') throw new TripFileError('notTripFile', 'not a Lagio backup');
+  if (!Number.isInteger(manifest.formatVersion) || manifest.formatVersion < 1) fail('formatVersion');
+  if (manifest.formatVersion > FORMAT_VERSION) throw new TripFileError('newerVersion');
+  if (!Array.isArray(manifest.trips) || manifest.trips.length === 0) fail('trips');
+  if (manifest.packingTemplates !== undefined && !Array.isArray(manifest.packingTemplates)) fail('packingTemplates');
+
+  const seen = new Set();
+  const bundles = [];
+  let totalSize = 0;
+  for (const item of manifest.trips) {
+    if (!item || typeof item.id !== 'string' || !UUID.test(item.id)) fail('trip id');
+    const id = item.id.toLowerCase();
+    if (seen.has(id)) fail('the same trip twice');
+    seen.add(id);
+    const entry = tripEntries.get(id);
+    if (!entry) fail('missing trip ' + item.id);
+    const bytes = await readLimited(entry, LIMITS.file);
+    totalSize += bytes.length;
+    if (totalSize > LIMITS.file) throw new TripFileError('tooLarge');
+    let inner;
+    try {
+      inner = await JSZip.loadAsync(bytes);
+    } catch (error) {
+      fail('trip ' + item.id + ' is not a zip');
+    }
+    if (inner.files[BACKUP_MANIFEST]) fail('a backup inside a backup');
+    let bundle;
+    try {
+      bundle = await readTripZip(inner);
+    } catch (error) {
+      // Inside a backup any problem with a trip means a damaged backup
+      if (error instanceof TripFileError && error.code === 'notTripFile') fail('trip ' + item.id + ': ' + error.message);
+      throw error;
+    }
+    if (bundle.manifest.tripId.toLowerCase() !== id) fail('trip ' + item.id + ' holds another trip');
+    bundles.push(bundle);
+  }
+  if (tripEntries.size !== seen.size) fail('a trip file that is not listed');
+
+  return {
+    kind: 'backup',
+    manifest,
+    bundles,
+    templates: manifest.packingTemplates || [],
+    totalSize
+  };
+}
+
+// One trip's zip (a .lagio file, or one inside a backup)
+async function readTripZip(zip) {
   // Only trip.json, the files/ folder and files/<id> may be inside
   let manifestEntry = null;
   const fileEntries = new Map();
@@ -279,6 +407,7 @@ export async function readTripFile(file, { password } = {}) {
   if (fileEntries.size) throw new TripFileError('damaged', 'file not listed in trip.json');
 
   return {
+    kind: 'trip',
     manifest,
     trip: manifest.records.trips[0],
     bookingCount: (manifest.records.bookings || []).length,
@@ -303,6 +432,40 @@ export async function importStatus(bundle) {
 //              the trip is renamed to copyName
 // Everything is saved in one transaction. Returns the trip's id.
 export async function importTrip(bundle, mode, { copyName } = {}) {
+  const plan = await planImport(bundle, mode, { copyName });
+  await importBundle(plan);
+  requestPersistentStorage();
+  // The file it came from is a backup, so no reminder for this trip yet
+  await markExported(plan.tripId);
+  return plan.tripId;
+}
+
+// Saves the trips of a backup that the user chose, all in one transaction
+// (all or nothing), then adds the own packing templates the phone does not
+// have yet. choices: { [tripId]: 'replace' | 'copy' | 'skip' } ('replace'
+// is also the choice for a trip that is new on this phone).
+// copyName(name) gives the name of a copy. Returns { tripIds, templatesAdded }.
+export async function importBackup(backup, choices, { copyName } = {}) {
+  const merged = { put: {}, softDeletes: {} };
+  const tripIds = [];
+  for (const bundle of backup.bundles) {
+    const mode = choices[bundle.manifest.tripId] || 'skip';
+    if (mode === 'skip') continue;
+    const plan = await planImport(bundle, mode, { copyName: copyName ? copyName(bundle.trip.name) : undefined });
+    for (const [store, records] of Object.entries(plan.put)) merged.put[store] = (merged.put[store] || []).concat(records);
+    for (const [store, ids] of Object.entries(plan.softDeletes)) merged.softDeletes[store] = (merged.softDeletes[store] || []).concat(ids);
+    tripIds.push(plan.tripId);
+  }
+  if (!tripIds.length) return { tripIds, templatesAdded: 0 };
+  await importBundle(merged);
+  requestPersistentStorage();
+  for (const id of tripIds) await markExported(id);
+  const templatesAdded = await importOwnTemplates(backup.templates);
+  return { tripIds, templatesAdded };
+}
+
+// What saving one trip means: { put, softDeletes, tripId } for importBundle()
+async function planImport(bundle, mode, { copyName } = {}) {
   const { manifest, blobs } = bundle;
   const time = new Date().toISOString();
   const put = {};
@@ -351,11 +514,7 @@ export async function importTrip(bundle, mode, { copyName } = {}) {
     }
   }
 
-  await importBundle({ put, softDeletes });
-  requestPersistentStorage();
-  // The file it came from is a backup, so no reminder for this trip yet
-  await markExported(tripId);
-  return tripId;
+  return { put, softDeletes, tripId };
 }
 
 // ---------- remembering exports (for the backup reminder) ----------

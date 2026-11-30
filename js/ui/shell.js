@@ -23,6 +23,8 @@ import { TripItinerary } from './trip-itinerary.js';
 import { TripSpending } from './trip-spending.js';
 import { TripNotes, NoteScreen } from './trip-notes.js';
 import { WhatsNew } from './whats-new.js';
+import { Settings } from './settings.js';
+import { GearIcon } from './illustrations.js';
 import { BookingForm } from './booking-form.js';
 import { BookingDetail } from './booking-detail.js';
 
@@ -43,6 +45,7 @@ function Screen({ route }) {
   switch (route.name) {
     case 'archive': return html`<${Archive} />`;
     case 'news': return html`<${WhatsNew} />`;
+    case 'settings': return html`<${Settings} />`;
     case 'tripNew': return html`<${TripForm} />`;
     // key: a different trip gets a fresh form instead of reusing the old one
     case 'tripEdit': return html`<${TripForm} id=${route.params.id} key=${'edit-' + route.params.id} />`;
@@ -70,7 +73,11 @@ export function Shell() {
   return html`
     <header class="topbar">
       <a class="brand" href=${paths.home()}>${t('app.name')}</a>
-      <${LangSwitch} />
+      <div class="topbar-end">
+        <a class="topbar-icon" href=${paths.settings()} aria-label=${t('settings.title')} title=${t('settings.title')}
+          aria-current=${route.name === 'settings' ? 'page' : undefined}><${GearIcon} /></a>
+        <${LangSwitch} />
+      </div>
     </header>
     <main class="main">
       ${startupError ? html`<${StartupError} />` : html`<${Screen} route=${route} />`}

@@ -14,7 +14,7 @@
 // FILES, PDFJS_FILES and PDFJS_VERSION are written by tools/update-sw.mjs;
 // `node tools/check.mjs` checks them.
 
-const VERSION = '0.8.3';
+const VERSION = '0.9.0';
 const CACHE = 'lagio-v' + VERSION;
 
 const PDFJS_VERSION = '6.5.438';
@@ -64,6 +64,7 @@ const FILES = [
   'js/ui/packing-templates.js',
   'js/ui/pdf-view.js',
   'js/ui/places-input.js',
+  'js/ui/settings.js',
   'js/ui/shell.js',
   'js/ui/toast.js',
   'js/ui/today-card.js',

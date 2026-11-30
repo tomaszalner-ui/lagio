@@ -21,6 +21,8 @@ Serve the folder over localhost (service workers need localhost or HTTPS), for e
 - VS Code "Live Server" extension, or
 - `node tools/serve.mjs`, then open http://localhost:8080 (Python is not installed on the owner's PC)
 
+Automated checks in a headless Edge at phone size: `node tools/browser.mjs <scenario.mjs> <screenshot folder> <profile folder>` (see the comment at the top of the file). `http://[::1]:8080` runs the service worker in production mode (saved copy first).
+
 On localhost the service worker loads the newest files first; on the published site it uses its saved copy first.
 Run `node tools/check.mjs` before every commit (language keys, hard-coded text, offline file list, storage rule).
 
@@ -32,7 +34,7 @@ Run `node tools/check.mjs` before every commit (language keys, hard-coded text, 
 /js/ui/       screens and shared components (html.js, shell.js, empty-state.js, …)
 /lang/        lt.json en.json (flat keys like "home.title"; plurals as {one, few, many, other})
 /css/  /icons/  /vendor/ (preact, htm, jszip + README with versions)
-/tools/       serve.mjs (local server) check.mjs (pre-commit checks) update-sw.mjs (offline file list + version)
+/tools/       serve.mjs (local server) check.mjs (pre-commit checks) update-sw.mjs (offline file list + version) browser.mjs (headless Edge test runner)
 /docs/tests/  written test cases per milestone
 ```
 When adding a file the app loads, run `node tools/update-sw.mjs` (rewrites the `FILES` list in `sw.js`; `node tools/update-sw.mjs 0.3.3` also sets the version).
@@ -71,6 +73,7 @@ Technical decisions made while building (the full list is in the plan doc and th
 | Travel times | Flight, train, bus, ferry may end up to 26 h "before" they start (time zones): a note, not an error. Stays and car rentals stay strict |
 | Trip file | `.lagio` zip: `trip.json` (`app`, `formatVersion` 1, `appVersion`, records per store) + `files/<id>` stored uncompressed. Deleted records are left out. Every store except `files`/`settings` must be in `EXPORTED_STORES` (check.mjs) |
 | Password lock | Optional extra step in the export box ("Užrakinti slaptažodžiu…"); unlocked stays the default. Password ≥ 8 characters, typed twice, 👁 toggle, never stored; no recovery. `js/crypto.js`: PBKDF2-SHA-256 600 000 rounds (16-byte salt) → AES-GCM 256, in 4 MB pieces (IV = 8 random bytes + piece number; header + piece number as extra data). File: "LAGIO-LOCKED\n" + header length + JSON header + pieces; name "-uzrakinta.lagio", type application/octet-stream. Import: `readTripFile(file, { password })`, errors locked / wrongPassword; header limits (rounds ≤ 5 M, piece ≤ 16 MB, exact length) checked before any work |
+| Backup of all trips | Nustatymai (⚙ in the top bar, `#/settings`) → **Eksportuoti visas keliones**: a .lagio zip with `backup.json` (`kind: 'backup'`, trips `[{ id, name }]`, own `packingTemplates`) + `trips/<id>.lagio` (normal trip files, stored). All trips incl. archived; 400 MB in total (`tooLarge` → export big trips separately). Optional lock as for one trip. Import: `readTripFile` returns `kind: 'backup'` with a bundle per trip (each read with the single-trip checks; no nesting, no extra/missing/swapped entries); per trip new → Importuoti/Praleisti, existing → Praleisti (default)/Pakeisti/Kopija; `importBackup` saves the chosen trips in one transaction, then adds templates whose name is not on the phone. Each exported/imported trip counts as backed up |
 | Export flow | Two taps: prepare the file, then Bendrinti (if the phone can share it; iPhone yes, Android Chrome no) or Atsisiųsti. The app version lives in `js/version.js`, written by `update-sw.mjs` |
 | Import | File checked fully before saving: only `trip.json` and `files/<uuid>` entries; limits 400 MB per file, 100 MB per attached file, 10 MB for trip.json (read in pieces, so zip bombs stop early). Same trip on the phone: copy (new ids, links remapped, "(kopija)") or replace; otherwise saved with its ids. One transaction (`importBundle`) |
 | Offline caches | `lagio-v<version>` for app files; `lagio-pdfjs-<PDF.js version>` for PDF.js, filled only with missing files and kept between releases |

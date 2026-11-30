@@ -70,3 +70,20 @@ Phone test by the owner on 2026-11-16 (version 0.4.2): the backup reminder works
 | 5 | Delete the trip; Home → **Importuoti kelionę** → the locked file; a wrong password (other capital letter); then the right one → **Importuoti**. | "Užrakintas failas · Šis kelionės failas užrakintas…"; "Neteisingas slaptažodis." and the box stays; then the usual summary; the trip and its 300 kB ticket come back byte for byte. | ✔ |
 | 6 | Network off: lock and unlock; EN; 360 px. | Works offline; "Lock with a password…", "Locked file · Unlock"; no sideways scrolling. | ✔ |
 | 7 | Phone: lock a trip, share it to yourself (Messenger / e-mail), open it in Lagio. | The password is asked, the trip comes back. | Phone |
+
+## Backup of all trips (version 0.9.0)
+
+✔ = passed in headless Edge on 2026-11-30 (`node tools/browser.mjs`).
+
+| # | Steps | Expected | Result |
+| --- | --- | --- | --- |
+| 1 | No trips → ⚙ → Nustatymai. | "Kelionių dar nėra." instead of the button; the restore hint is shown. | ✔ |
+| 2 | Two trips (one archived; ticket, packing, expense, note) and an own template "Mano kalnai". ⚙ → **Eksportuoti visas keliones** → **Atsisiųsti**. | "„Lagio-visos-keliones-2026-11-30.lagio“ (198 kB): 2 kelionės su bilietais…"; inside backup.json + trips/<id>.lagio ×2 + the template; both trips count as backed up. | ✔ |
+| 3 | The same with **Užrakinti slaptažodžiu…**. | "…-uzrakinta.lagio". | ✔ |
+| 4 | Import the backup on the same phone. | "Importuoti atsarginę kopiją?", each trip "Jau yra šiame telefone" with Praleisti / Pakeisti esamą / Pridėti kaip kopiją, default Praleisti, "Importuoti (0)" greyed out; template line. | ✔ |
+| 5 | Roma → kopija, Praha → pakeisti → **Importuoti (2)**. | "Importuota kelionių: 2"; "Roma (kopija)" with new ids and the same ticket bytes; the template is not doubled. | ✔ |
+| 6 | Delete everything (trips and templates), import the locked backup, password, **Importuoti (2)**. | Password asked; both default to Importuoti; trips back with the same ids, Praha still archived, bookings, ticket, packing, expense, note and the template (2 items) back. | ✔ |
+| 7 | Changed backups: an extra file, a listed trip missing, an unlisted trip, formatVersion 99, two trips swapped, a backup inside a backup, templates not a list. | damaged / damaged / damaged / newerVersion / damaged / damaged / damaged — nothing saved. | ✔ |
+| 8 | All trips over the limit (limit lowered for the test). | "Visos kelionės kartu viršija 400 MB. Eksportuokite didžiausias keliones atskirai…" | ✔ |
+| 9 | Network off; single trip export/import with lock; EN; 360 px. | Works offline; single trips unchanged; "Settings", "Export all trips", "Import the backup?", "Skip / Replace / Add as a copy"; no sideways scrolling. | ✔ |
+| 10 | Phone: export all, send it to yourself, import it on another phone or browser. | All trips and templates arrive. | Phone |
