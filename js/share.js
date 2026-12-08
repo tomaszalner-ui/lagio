@@ -8,6 +8,7 @@
 // No screen code and no text here.
 
 import { documentKind } from './modules/documents.js';
+import { parseMapsText } from './modules/maps-text.js';
 
 const SHARE_CACHE = 'lagio-share';
 const META_PATH = 'share-inbox/meta'; // same address as in sw.js
@@ -51,6 +52,7 @@ export async function hasShare() {
 // Forgets the share (after it was saved somewhere, or discarded)
 export async function clearShare() {
   bookingHandoff = null;
+  placeHandoff = null;
   if ('caches' in window) await caches.delete(SHARE_CACHE);
 }
 
@@ -78,10 +80,10 @@ export function sharedText({ title = '', text = '', url = '' }) {
   return parts.join('\n');
 }
 
-// A Google Maps place: the text holds a Maps link (short or long form)
-const MAPS_LINK = /\bmaps\.app\.goo\.gl\/|\bgoo\.gl\/maps\/|\bgoogle\.[a-z.]+\/maps\b|\bmaps\.google\.[a-z.]+\//i;
-export function isMapsPlace(share) {
-  return MAPS_LINK.test(sharedText(share));
+// A Google Maps place read from the shared text (see maps-text.js):
+// { name, address, mapsUrl, lat, lng }, or null when there is no Maps link
+export function placeFromShare(share) {
+  return parseMapsText(share.title, share.text, share.url);
 }
 
 // The note made from shared text: a shared title becomes the note's title,
@@ -107,4 +109,20 @@ export function handFilesToBooking(tripId, files) {
 // The files waiting for a new booking of this trip ([] if none)
 export function filesForNewBooking(tripId) {
   return bookingHandoff && bookingHandoff.tripId === tripId ? bookingHandoff.files : [];
+}
+
+// ---------- a shared Google Maps place → the trip's plan ----------
+// Same idea: the plan screen opens its form filled with the place. Taken
+// once, so the form does not open again each time the plan is shown.
+let placeHandoff = null;
+
+export function handPlaceToPlan(tripId, place) {
+  placeHandoff = { tripId, place };
+}
+
+export function takePlaceForPlan(tripId) {
+  if (!placeHandoff || placeHandoff.tripId !== tripId) return null;
+  const { place } = placeHandoff;
+  placeHandoff = null;
+  return place;
 }

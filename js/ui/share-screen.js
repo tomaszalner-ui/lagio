@@ -2,7 +2,9 @@
 // app (see js/share.js), which trip it belongs to, and where to save it:
 //   PDF / image -> a new booking (attached when it is saved), an existing
 //                  booking, or the trip's other documents
-//   text        -> a note (a Google Maps place too, until "Norimos vietos")
+//   Google Maps place -> the trip's plan (the plan item form opens filled in;
+//                  a day or "Norimos vietos") or a note
+//   other text  -> a note
 
 import { useEffect, useState } from 'preact/hooks';
 import { html } from './html.js';
@@ -13,12 +15,12 @@ import { groupTrips } from '../modules/trips.js';
 import { addDocument, isLarge } from '../modules/documents.js';
 import { createNote } from '../modules/notes.js';
 import {
-  loadShare, clearShare, sortFiles, fileKind, sharedText, isMapsPlace, noteFromShare, handFilesToBooking
+  loadShare, clearShare, sortFiles, fileKind, sharedText, placeFromShare, noteFromShare, handFilesToBooking, handPlaceToPlan
 } from '../share.js';
 import { EmptyState } from './empty-state.js';
 import { ConfirmDialog } from './dialog.js';
 import { showToast } from './toast.js';
-import { ChevronLeft, FileIcon, ImageIcon, NoteIcon, PlusIcon, ImportIcon } from './illustrations.js';
+import { ChevronLeft, FileIcon, ImageIcon, NoteIcon, PlusIcon, ImportIcon, PinIcon } from './illustrations.js';
 
 // Current and upcoming trips first, then undated, then past; no archived ones
 function tripChoices(trips) {
@@ -43,6 +45,19 @@ function ReceivedFiles({ files, unusable }) {
     </ul>`;
 }
 
+// Shared text: a Google Maps place as name and address, other text as it is
+function Received({ place, text }) {
+  if (!place) return html`<p class="share-text">${text}</p>`;
+  return html`
+    <div class="share-place">
+      <${PinIcon} />
+      <span>
+        <strong class="share-place-name">${place.name || t('share.placeNoName')}</strong>
+        ${place.address && html`<span class="muted share-place-address">${place.address}</span>`}
+      </span>
+    </div>`;
+}
+
 export function ShareScreen() {
   const trips = useStore((s) => s.trips);
   const bookings = useStore((s) => s.bookings);
@@ -50,6 +65,7 @@ export function ShareScreen() {
   const choices = tripChoices(trips);
   const [tripId, setTripId] = useState(choices[0] ? choices[0].id : '');
   const [target, setTarget] = useState('newBooking'); // newBooking | booking | trip
+  const [textTarget, setTextTarget] = useState('plan'); // plan | note (a Maps place)
   const [bookingId, setBookingId] = useState('');
   const [busy, setBusy] = useState(false);
   const [askLarge, setAskLarge] = useState(false);
@@ -83,6 +99,8 @@ export function ShareScreen() {
   const { usable, unusable } = share ? sortFiles(share.files) : { usable: [], unusable: [] };
   const text = share ? sharedText(share) : '';
   const hasFiles = usable.length > 0;
+  const place = share && !hasFiles ? placeFromShare(share) : null;
+  const toPlan = place && textTarget === 'plan';
 
   if (!share || (!hasFiles && !text)) {
     return html`
@@ -99,7 +117,7 @@ export function ShareScreen() {
       <section class="screen">
         ${back}
         <h1 class="screen-title screen-head">${t('share.title')}</h1>
-        ${hasFiles ? html`<${ReceivedFiles} files=${usable} unusable=${unusable} />` : html`<p class="share-text">${text}</p>`}
+        ${hasFiles ? html`<${ReceivedFiles} files=${usable} unusable=${unusable} />` : html`<${Received} place=${place} text=${text} />`}
         <${EmptyState} title=${t('share.noTripsTitle')} text=${t('share.noTripsText')}>
           <a class="button button-primary" href=${paths.tripNew()}><${PlusIcon} /><span>${t('home.createFirst')}</span></a>
         <//>
@@ -142,6 +160,10 @@ export function ShareScreen() {
   async function go() {
     setBusy(true);
     try {
+      if (toPlan) {
+        handPlaceToPlan(tripId, place);
+        return navigate(paths.tripItinerary(tripId), { replace: true });
+      }
       if (!hasFiles) return await saveNote();
       if (target === 'newBooking') {
         handFilesToBooking(tripId, usable);
@@ -162,10 +184,10 @@ export function ShareScreen() {
   }
 
   const firstLarge = usable.find(isLarge);
-  const option = (value, label, hint, disabled = false) => html`
+  const option = (value, label, hint, disabled = false, [current, choose] = [target, setTarget]) => html`
     <label class=${'share-option' + (disabled ? ' is-disabled' : '')}>
-      <input type="radio" name="share-target" value=${value} checked=${target === value} disabled=${disabled || busy}
-        onChange=${() => setTarget(value)} />
+      <input type="radio" name="share-target" value=${value} checked=${current === value} disabled=${disabled || busy}
+        onChange=${() => choose(value)} />
       <span><strong>${label}</strong>${hint && html`<span class="muted share-option-hint">${hint}</span>`}</span>
     </label>`;
 
@@ -176,7 +198,7 @@ export function ShareScreen() {
       <form class="form" onSubmit=${submit}>
         ${hasFiles
           ? html`<${ReceivedFiles} files=${usable} unusable=${unusable} />`
-          : html`<p class="share-text">${text}</p>`}
+          : html`<${Received} place=${place} text=${text} />`}
 
         <div class="field">
           <label class="field-label" for="share-trip">${t('share.trip')}</label>
@@ -197,13 +219,19 @@ export function ShareScreen() {
               </select>`}
             ${option('trip', t('documents.otherTitle'), t('share.tripDocumentsHint'))}
           </fieldset>`
+        : place ? html`
+          <fieldset class="field share-options">
+            <legend class="field-label">${t('share.whereTitle')}</legend>
+            ${option('plan', t('share.toPlan'), t('share.toPlanHint'), false, [textTarget, setTextTarget])}
+            ${option('note', t('share.asNote'), t('share.asNoteHint'), false, [textTarget, setTextTarget])}
+          </fieldset>`
         : html`
-          <p class="muted share-note-hint"><${NoteIcon} /><span>${t(isMapsPlace(share) ? 'share.mapsHint' : 'share.noteHint')}</span></p>`}
+          <p class="muted share-note-hint"><${NoteIcon} /><span>${t('share.noteHint')}</span></p>`}
 
         <div class="form-buttons">
           <button type="button" class="button" disabled=${busy} onClick=${discard}>${t('share.discard')}</button>
           <button type="submit" class="button button-primary" disabled=${busy}>
-            ${!hasFiles ? t('share.saveNote') : target === 'newBooking' ? t('share.continue') : t('share.add')}
+            ${toPlan ? t('share.continue') : !hasFiles ? t('share.saveNote') : target === 'newBooking' ? t('share.continue') : t('share.add')}
           </button>
         </div>
       </form>

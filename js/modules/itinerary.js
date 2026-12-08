@@ -3,18 +3,24 @@
 //
 // A plan item (base fields are added by db.js), in the 'itineraryItems' store:
 //   date       '2026-12-20' — the day it belongs to (stored on the item, so
-//              items stay on their real date if the trip's dates change)
+//              items stay on their real date if the trip's dates change);
+//              '' = a place without a day yet ("Norimos vietos")
 //   type       one of ITEM_TYPES
 //   title      'Koliziejus' (required)
 //   startTime  '10:00' or ''   endTime '12:30' or ''
 //   address    'Piazza del Colosseo, Roma'
 //   note       free text
 //   order      position among the day's items without a time (step 6b)
+//   mapsUrl    the Google Maps link of a shared place, or '' (only real
+//              Google Maps https links are kept; Lagio never opens it itself)
+//   lat, lng   the place's coordinates when known (a dropped pin), or null
+//   source     where it came from: '' (typed), 'share' or 'paste'
 // Bookings are not copied into the plan: they appear on their days
 // automatically (see buildTimeline).
 
 import { create, list, update, softDelete, restore } from '../db.js';
 import { splitDateTime } from './bookings.js';
+import { safeMapsUrl } from './maps-text.js';
 
 export const ITEM_TYPES = ['activity', 'food', 'transport', 'note'];
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -25,9 +31,10 @@ const MAX_DAYS = 90; // a longer trip still works; the plan shows the first 90 d
 export function validateItem(input) {
   const errors = {};
   if (!String(input.title || '').trim()) errors.title = 'required';
-  if (!ISO_DATE.test(input.date || '')) errors.date = 'required';
-  if (input.startTime && !TIME.test(input.startTime)) errors.startTime = 'invalid';
-  if (input.endTime && !input.startTime) errors.startTime = 'requiredWithEnd';
+  // No date is fine: the item is a place in "Norimos vietos"
+  if (input.date && !ISO_DATE.test(input.date)) errors.date = 'invalid';
+  if (input.date && input.startTime && !TIME.test(input.startTime)) errors.startTime = 'invalid';
+  if (input.date && input.endTime && !input.startTime) errors.startTime = 'requiredWithEnd';
   // An end earlier than the start is fine: it means the next day (23:00–00:30)
   return errors;
 }
@@ -37,17 +44,37 @@ export function endsNextDay(item) {
   return Boolean(item.startTime && item.endTime && item.endTime < item.startTime);
 }
 
+// Coordinates as numbers in range, or both null
+function cleanCoords(lat, lng) {
+  const a = lat === null || lat === undefined || lat === '' ? NaN : Number(lat);
+  const b = lng === null || lng === undefined || lng === '' ? NaN : Number(lng);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a) > 90 || Math.abs(b) > 180) return { lat: null, lng: null };
+  return { lat: a, lng: b };
+}
+
 function cleanItem(input) {
   const text = (value) => String(value || '').trim();
+  const date = input.date || '';
+  // A place without a day has no times
+  const startTime = date ? input.startTime || '' : '';
   return {
-    date: input.date,
+    date,
     type: ITEM_TYPES.includes(input.type) ? input.type : 'activity',
     title: text(input.title),
-    startTime: input.startTime || '',
-    endTime: input.startTime ? input.endTime || '' : '',
+    startTime,
+    endTime: startTime ? input.endTime || '' : '',
     address: text(input.address),
-    note: text(input.note)
+    note: text(input.note),
+    mapsUrl: safeMapsUrl(input.mapsUrl),
+    ...cleanCoords(input.lat, input.lng),
+    source: ['share', 'paste'].includes(input.source) ? input.source : ''
   };
+}
+
+// The next free order number on a date ('' = the places list)
+async function nextOrder(tripId, date) {
+  const sameDay = (await listItems(tripId)).filter((item) => (item.date || '') === date);
+  return sameDay.reduce((max, item) => Math.max(max, item.order || 0), 0) + 1;
 }
 
 function assertValid(input) {
@@ -61,15 +88,17 @@ export function listItems(tripId) {
 
 export async function createItem(tripId, input) {
   assertValid(input);
-  const sameDay = (await listItems(tripId)).filter((item) => item.date === input.date);
-  const order = sameDay.reduce((max, item) => Math.max(max, item.order || 0), 0) + 1;
-  return create('itineraryItems', { ...cleanItem(input), tripId, order });
+  const clean = cleanItem(input);
+  return create('itineraryItems', { ...clean, tripId, order: await nextOrder(tripId, clean.date) });
 }
 
 export async function updateItem(item, changes) {
   const merged = { ...item, ...changes };
   assertValid(merged);
-  return update('itineraryItems', item.id, cleanItem(merged));
+  const clean = cleanItem(merged);
+  // Moved to another day (or from the places list): goes last there
+  if (clean.date !== (item.date || '')) clean.order = await nextOrder(item.tripId, clean.date);
+  return update('itineraryItems', item.id, clean);
 }
 
 export async function deleteItem(item) {
@@ -201,7 +230,7 @@ export function buildTimeline(trip, items, bookings, dayRecords = []) {
   }));
   const inTrip = new Set(dates);
   const outside = new Set();
-  for (const item of items) if (!inTrip.has(item.date)) outside.add(item.date);
+  for (const item of items) if (item.date && !inTrip.has(item.date)) outside.add(item.date);
   for (const booking of bookings) {
     const [startDate] = splitDateTime(booking.startAt);
     const [endDate] = splitDateTime(booking.endAt);
@@ -211,4 +240,11 @@ export function buildTimeline(trip, items, bookings, dayRecords = []) {
   }
   const other = [...outside].sort().map((date) => ({ date, title: titles.get(date) || '', entries: entriesFor(date, items, bookings) }));
   return { days, other };
+}
+
+// "Norimos vietos": the items without a day, in the order they were added
+export function placesWithoutDay(items) {
+  return items
+    .filter((item) => !item.date)
+    .sort((a, b) => (a.order || 0) - (b.order || 0) || a.createdAt.localeCompare(b.createdAt));
 }

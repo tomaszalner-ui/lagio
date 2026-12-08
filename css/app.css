@@ -2744,3 +2744,61 @@ textarea {
 .share-attach .icon {
   flex: none;
 }
+
+/* ---------- Norimos vietos (trip-itinerary.js, share-screen.js) ---------- */
+.places-hint {
+  margin: 2px 0 0;
+  font-size: 14px;
+  color: var(--color-muted);
+}
+
+.places-entry {
+  padding-left: 8px;
+}
+
+.plan-maps-linked {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: -4px 0 12px;
+  font-size: 14px;
+  color: var(--color-muted);
+}
+
+.plan-maps-linked .icon {
+  flex: none;
+  color: var(--color-primary);
+}
+
+.plan-maps-linked .link-button {
+  display: block;
+  min-height: 36px;
+  margin-top: 0;
+  font-size: 14px;
+}
+
+/* Under the "set the dates" box when the trip has no dates */
+.empty-state + .places-card {
+  margin-top: 12px;
+}
+
+.share-place {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.share-place .icon {
+  flex: none;
+  color: var(--color-primary);
+}
+
+.share-place-name,
+.share-place-address {
+  display: block;
+}

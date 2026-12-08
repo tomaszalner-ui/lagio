@@ -10,7 +10,7 @@ import { buildTimeline, dayProgress } from '../modules/itinerary.js';
 import { todayIso } from '../modules/trips.js';
 import { DocumentViewer } from './document-viewer.js';
 import { TypeIcon, timeLabels } from './booking-parts.js';
-import { ITEM_TYPE_INFO, mapLink, time, ItemTime } from './trip-itinerary.js';
+import { ITEM_TYPE_INFO, itemMapLink, time, ItemTime } from './trip-itinerary.js';
 import { PinIcon, TicketIcon } from './illustrations.js';
 
 // The time now as '14:05'
@@ -98,8 +98,8 @@ export function TodayCard({ trip, items, days, bookings, documents }) {
                       ${item.address && html`<span class="plan-sub">${item.address}</span>`}
                     </span>
                   </a>
-                  ${item.address && html`
-                    <a class="plan-map" href=${mapLink(item.address)} target="_blank" rel="noopener"
+                  ${itemMapLink(item) && html`
+                    <a class="plan-map" href=${itemMapLink(item)} target="_blank" rel="noopener"
                       aria-label=${t('itinerary.openMap', { name: item.title })}><${PinIcon} /></a>`}
                 </li>`;
             })}

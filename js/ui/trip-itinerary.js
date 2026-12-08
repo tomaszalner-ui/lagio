@@ -2,6 +2,8 @@
 // One card per trip day. Each day shows a timeline: the trip's bookings
 // (automatically, from their dates) and the user's own plan items, sorted by
 // time. Tap an item to edit it; tap a booking to open it (with its ticket).
+// Above the days: "Norimos vietos", places without a day yet (plan items
+// with no date), e.g. shared from Google Maps (see share-screen.js).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from './html.js';
@@ -11,8 +13,10 @@ import { paths } from '../router.js';
 import { todayIso } from '../modules/trips.js';
 import {
   ITEM_TYPES, validateItem, createItem, updateItem, deleteItem, undoDeleteItem, buildTimeline,
-  setDayTitle, moveUntimed, endsNextDay
+  setDayTitle, moveUntimed, endsNextDay, placesWithoutDay, tripDates
 } from '../modules/itinerary.js';
+import { parseMapsText } from '../modules/maps-text.js';
+import { takePlaceForPlan, clearShare } from '../share.js';
 import { Field } from './field.js';
 import { EmptyState } from './empty-state.js';
 import { Modal } from './dialog.js';
@@ -34,12 +38,20 @@ export const ITEM_TYPE_INFO = {
 // Error code from validateItem() -> text key
 const ERROR_TEXT = {
   title: { required: 'itinerary.error.titleRequired' },
-  date: { required: 'itinerary.error.dateRequired' },
+  date: { required: 'itinerary.error.dateRequired', invalid: 'itinerary.error.dateRequired' },
   startTime: { requiredWithEnd: 'itinerary.error.startRequired', invalid: 'itinerary.error.startRequired' }
 };
 
 // A map search for the address: a link the user taps, not a call by Lagio
 export const mapLink = (address) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address); // external link
+
+// Where the map pin of a plan item leads: the exact shared Maps place,
+// else its coordinates, else a search for the address ('' = no pin)
+export function itemMapLink(item) {
+  if (item.mapsUrl) return item.mapsUrl;
+  if (typeof item.lat === 'number' && typeof item.lng === 'number') return mapLink(item.lat + ',' + item.lng);
+  return item.address ? mapLink(item.address) : '';
+}
 
 export const time = (date, value) => (value ? formatTime(`${date}T${value}`) : '');
 
@@ -50,11 +62,35 @@ export function ItemTime({ date, item }) {
   return html`${range}${endsNextDay(item) && html` <span class="next-day" title=${t('itinerary.endsNextDay')}>${t('itinerary.nextDayMark')}</span>`}`;
 }
 
-// The add / edit box for one plan item
-function ItemDialog({ trip, item, date, onClose }) {
-  const [values, setValues] = useState(() => item
-    ? { ...item }
-    : { date, type: 'activity', title: '', startTime: '', endTime: '', address: '', note: '' });
+const EMPTY_ITEM = {
+  type: 'activity', title: '', startTime: '', endTime: '', address: '', note: '', mapsUrl: '', lat: null, lng: null, source: ''
+};
+
+// The choices for "Diena": the trip's days, plus the item's own date when it
+// is outside them; '' (first) = "Norimos vietos"
+function dayChoices(trip, current) {
+  const dates = tripDates(trip);
+  const choices = dates.map((date, index) => ({
+    value: date, label: t('itinerary.dayOption', { n: String(index + 1), date: formatDate(date, 'short') })
+  }));
+  if (current && !dates.includes(current)) choices.push({ value: current, label: formatDate(current, 'medium') });
+  return [{ value: '', label: t('itinerary.noDay') }, ...choices];
+}
+
+// The add / edit box for one plan item. `shared` = a Google Maps place
+// shared into Lagio: the form opens filled with it, and the share is
+// cleared once the item is saved.
+function ItemDialog({ trip, item, date, shared, onClose }) {
+  const [values, setValues] = useState(() => {
+    if (item) return { ...EMPTY_ITEM, ...item };
+    if (shared) {
+      return {
+        ...EMPTY_ITEM, date: '', title: shared.name, address: shared.address,
+        mapsUrl: shared.mapsUrl, lat: shared.lat, lng: shared.lng, source: 'share'
+      };
+    }
+    return { ...EMPTY_ITEM, date };
+  });
   const [errors, setErrors] = useState({});
   const latest = useRef(values); // newest values right away (see trip-form.js)
   const titleId = useRef('plan-item-dialog').current;
@@ -67,6 +103,29 @@ function ItemDialog({ trip, item, date, onClose }) {
 
   const errorText = (field) => (errors[field] ? t(ERROR_TEXT[field][errors[field]]) : '');
 
+  // A copied Google Maps place pasted into the name or address (on iPhone,
+  // where Lagio is not in the Share menu): fill in name, address and link
+  function pastePlace(event) {
+    const text = event.clipboardData ? event.clipboardData.getData('text') : '';
+    const place = parseMapsText(text);
+    if (!place) return; // ordinary text: pasted as usual
+    event.preventDefault();
+    const now = latest.current;
+    latest.current = {
+      ...now,
+      title: now.title.trim() ? now.title : place.name,
+      address: place.address || now.address,
+      mapsUrl: place.mapsUrl, lat: place.lat, lng: place.lng, source: 'paste'
+    };
+    setValues(latest.current);
+    setErrors({});
+  }
+
+  function unlinkMap() {
+    latest.current = { ...latest.current, mapsUrl: '', lat: null, lng: null };
+    setValues(latest.current);
+  }
+
   async function save(event) {
     event.preventDefault();
     const input = latest.current;
@@ -77,6 +136,10 @@ function ItemDialog({ trip, item, date, onClose }) {
       if (item) await updateItem(item, input);
       else await createItem(trip.id, input);
       await reloadItinerary(trip.id);
+      if (shared) {
+        await clearShare();
+        showToast({ text: t(input.date ? 'itinerary.placeAddedDay' : 'itinerary.placeAdded') });
+      }
       onClose();
     } catch (error) {
       console.error(error);
@@ -105,7 +168,9 @@ function ItemDialog({ trip, item, date, onClose }) {
 
   return html`
     <${Modal} open=${true} onClose=${onClose} titleId=${titleId}>
-      <h2 class="modal-title" id=${titleId}>${item ? t('itinerary.editTitle') : t('itinerary.newTitle')}</h2>
+      <h2 class="modal-title" id=${titleId}>
+        ${item ? t('itinerary.editTitle') : shared || !date ? t('itinerary.newPlaceTitle') : t('itinerary.newTitle')}
+      </h2>
       <form class="form modal-form" onSubmit=${save} noValidate>
         <div class="type-picker type-picker-4" role="radiogroup" aria-label=${t('itinerary.field.type')}>
           ${ITEM_TYPES.map((type) => {
@@ -120,13 +185,17 @@ function ItemDialog({ trip, item, date, onClose }) {
         <${Field} id="plan-title" label=${t('itinerary.field.title')} error=${errorText('title')}>
           <input id="plan-title" class="input" type="text" value=${values.title} maxLength="100"
             placeholder=${t('itinerary.field.titlePlaceholder')} autocomplete="off"
-            onInput=${(event) => set('title', event.currentTarget.value)} />
+            onInput=${(event) => set('title', event.currentTarget.value)} onPaste=${pastePlace} />
         <//>
-        <${Field} id="plan-date" label=${t('itinerary.field.date')} error=${errorText('date')}>
-          <input id="plan-date" class="input" type="date" value=${values.date}
-            onInput=${(event) => set('date', event.currentTarget.value)} />
+        <${Field} id="plan-date" label=${t('itinerary.field.date')} error=${errorText('date')}
+          hint=${values.date ? '' : t('itinerary.noDayHint')}>
+          <select id="plan-date" class="input" value=${values.date}
+            onChange=${(event) => set('date', event.currentTarget.value)}>
+            ${dayChoices(trip, values.date).map((choice) => html`
+              <option key=${choice.value} value=${choice.value}>${choice.label}</option>`)}
+          </select>
         <//>
-        <div class="field-row">
+        ${values.date && html`<div class="field-row">
           <${Field} id="plan-start" label=${t('itinerary.field.from')} error=${errorText('startTime')}>
             <input id="plan-start" class="input" type="time" value=${values.startTime}
               onInput=${(event) => set('startTime', event.currentTarget.value)} />
@@ -136,12 +205,21 @@ function ItemDialog({ trip, item, date, onClose }) {
             <input id="plan-end" class="input" type="time" value=${values.endTime} disabled=${!values.startTime}
               onInput=${(event) => set('endTime', event.currentTarget.value)} />
           <//>
-        </div>
-        <${Field} id="plan-address" label=${t('itinerary.field.address')}>
+        </div>`}
+        <${Field} id="plan-address" label=${t('itinerary.field.address')}
+          hint=${values.mapsUrl || values.lat !== null ? '' : t('itinerary.field.addressHint')}>
           <input id="plan-address" class="input" type="text" value=${values.address} autocomplete="off"
             placeholder=${t('itinerary.field.addressPlaceholder')}
-            onInput=${(event) => set('address', event.currentTarget.value)} />
+            onInput=${(event) => set('address', event.currentTarget.value)} onPaste=${pastePlace} />
         <//>
+        ${(values.mapsUrl || values.lat !== null) && html`
+          <p class="plan-maps-linked">
+            <${PinIcon} />
+            <span>
+              ${t('itinerary.mapsLinked')}
+              <button type="button" class="link-button" onClick=${unlinkMap}>${t('itinerary.mapsUnlink')}</button>
+            </span>
+          </p>`}
         <${Field} id="plan-note" label=${t('itinerary.field.note')}>
           <textarea id="plan-note" class="input textarea" rows="2" value=${values.note}
             onInput=${(event) => set('note', event.currentTarget.value)}></textarea>
@@ -195,10 +273,48 @@ function Entry({ trip, entry, date, onEditItem, move = null }) {
             <button type="button" class="plan-move-button" disabled=${!move.canDown} aria-label=${t('itinerary.moveDown', { name: item.title })}
               onClick=${() => move.onMove(item, 1)}><${ChevronDown} /></button>
           </span>`
-        : item.address && html`
-          <a class="plan-map" href=${mapLink(item.address)} target="_blank" rel="noopener"
+        : itemMapLink(item) && html`
+          <a class="plan-map" href=${itemMapLink(item)} target="_blank" rel="noopener"
             aria-label=${t('itinerary.openMap', { name: item.title })}><${PinIcon} /></a>`}
     </li>`;
+}
+
+// "Norimos vietos": places without a day. Tap one to pick its day.
+function PlacesCard({ places, onAdd, onEditItem }) {
+  return html`
+    <section class="day-card places-card" id="places">
+      <header class="day-card-head">
+        <div class="day-card-heading">
+          <h2 class="day-card-date">${t('itinerary.places.title')}</h2>
+          <p class="places-hint">${places.length ? t('itinerary.places.hint') : t('itinerary.places.empty')}</p>
+        </div>
+      </header>
+      ${places.length > 0 && html`
+        <ul class="plan-list">
+          ${places.map((item) => {
+            const { Icon } = ITEM_TYPE_INFO[item.type] || ITEM_TYPE_INFO.activity;
+            return html`
+            <li class="plan-entry places-entry" key=${item.id}>
+              <button type="button" class="plan-main" onClick=${() => onEditItem(item)}>
+                <span class="plan-icon is-own"><${Icon} /></span>
+                <span class="plan-text">
+                  <span class="plan-title">${item.title}</span>
+                  ${item.address && html`<span class="plan-sub">${item.address}</span>`}
+                  ${item.note && html`<span class="plan-note">${item.note}</span>`}
+                </span>
+              </button>
+              ${itemMapLink(item) && html`
+                <a class="plan-map" href=${itemMapLink(item)} target="_blank" rel="noopener"
+                  aria-label=${t('itinerary.openMap', { name: item.title })}><${PinIcon} /></a>`}
+            </li>`;
+          })}
+        </ul>`}
+      <div class="day-card-actions">
+        <button type="button" class="plan-add" onClick=${onAdd}>
+          <${PlusIcon} /><span>${t('itinerary.places.add')}</span>
+        </button>
+      </div>
+    </section>`;
 }
 
 // The box for a day's title ("Florencija", "Poilsio diena"); empty clears it
@@ -282,7 +398,11 @@ export function TripItinerary({ id }) {
   const trips = useStore((s) => s.trips);
   const itinerary = useStore((s) => s.itinerary);
   const bookings = useStore((s) => s.bookings);
-  const [dialog, setDialog] = useState(null); // { item } or { date }
+  // { item }, { date } ('' = a place) or { shared } (a place shared from Maps)
+  const [dialog, setDialog] = useState(() => {
+    const shared = takePlaceForPlan(id);
+    return shared ? { shared } : null;
+  });
   const [titleFor, setTitleFor] = useState(null); // a day whose title is being edited
   const scrolled = useRef(false);
 
@@ -304,6 +424,14 @@ export function TripItinerary({ id }) {
   if (!trip) return html`<${NotFound} />`;
 
   const back = html`<a class="back-link" href=${paths.trip(id)}><${ChevronLeft} /><span>${trip.name}</span></a>`;
+  const places = loaded ? placesWithoutDay(itinerary.items) : [];
+  const placesCard = html`
+    <${PlacesCard} places=${places} onAdd=${() => setDialog({ date: '' })} onEditItem=${(item) => setDialog({ item })} />`;
+  const itemDialog = dialog && html`
+    <${ItemDialog} trip=${trip} item=${dialog.item || null} date=${dialog.date || ''} shared=${dialog.shared || null}
+      onClose=${() => setDialog(null)} />`;
+
+  // Without dates there are no days yet, but places can already be collected
   if (!trip.startDate) {
     return html`
       <section class="screen">
@@ -312,6 +440,8 @@ export function TripItinerary({ id }) {
         <${EmptyState} title=${t('itinerary.noDatesTitle')} text=${t('itinerary.noDatesText')}>
           <a class="button button-primary" href=${paths.tripEdit(id)}>${t('itinerary.setDates')}</a>
         <//>
+        ${placesCard}
+        ${itemDialog}
       </section>`;
   }
 
@@ -339,6 +469,8 @@ export function TripItinerary({ id }) {
       ${back}
       <h1 class="screen-title screen-head">${t('dashboard.tiles.itinerary')}</h1>
 
+      ${placesCard}
+
       ${timeline.days.map((day) => html`
         <${DayCard} key=${day.date} day=${day} isToday=${day.date === today} ...${dayProps} />`)}
 
@@ -349,8 +481,6 @@ export function TripItinerary({ id }) {
           <${DayCard} key=${day.date} day=${day} isToday=${day.date === today} ...${dayProps} />`)}`}
 
       ${titleFor && html`<${DayTitleDialog} trip=${trip} day=${titleFor} onClose=${() => setTitleFor(null)} />`}
-      ${dialog && html`
-        <${ItemDialog} trip=${trip} item=${dialog.item || null} date=${dialog.date}
-          onClose=${() => setDialog(null)} />`}
+      ${itemDialog}
     </section>`;
 }
