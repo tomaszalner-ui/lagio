@@ -118,6 +118,22 @@ const SAMPLES = [
     expect: { type: 'train', title: 'Roma Termini → Firenze S.M.N.', startDate: '2026-12-22', startTime: '10:15', endDate: '2026-12-22', endTime: '11:51', provider: 'Trenitalia 9531', confirmationCode: 'TX4KQ9', price: 3990, currency: 'EUR', carriage: '5', seat: '8A' }
   },
   {
+    // The layout of Booking.com's printed confirmation: dates in a table, no
+    // year, the booking number only in the file name
+    name: 'Confirmation_1234567890',
+    logo: 'Booking.com',
+    table: [
+      ['Casa Azzurra near the Seafront', 'CHECK-IN', 'CHECK-OUT', 'UNITS', 'NIGHTS'],
+      ['Address: Triq it-Torri 5, SLM 1600 Sliema, Malta', '19', '27', '1 / 8'],
+      ['Phone: +356 2000 0000', 'NOVEMBER', 'NOVEMBER', ''],
+      ['', 'Thursday', 'Friday', 'YOUR GROUP'],
+      ['', '15:00 - 00:00', '08:00 - 10:00', '2 adults']
+    ],
+    lines: ['PRICE', '1 apartment € 372.93', '7 % VAT € 26.11', 'Price € 471.04', '(for 2 guests)',
+      'Cancellation cost: until 7 October 2026 23:59: € 0', 'from 8 October 2026 00:00: € 399.04'],
+    expect: { type: 'stay', title: 'Casa Azzurra near the Seafront', address: 'Triq it-Torri 5, SLM 1600 Sliema, Malta', startDate: '2026-11-19', startTime: '15:00', endDate: '2026-11-27', endTime: '10:00', provider: 'Booking.com', confirmationCode: '1234567890', price: 47104, currency: 'EUR' }
+  },
+  {
     name: 'leaflet-nothing',
     lines: ['Vatikano muziejai', 'Atidaryta kasdien', 'Daugiau informacijos rasite svetainėje.'],
     expect: { nothing: true }
@@ -136,8 +152,12 @@ const escape = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const page = async (sample) => `<!doctype html><html><head><meta charset="utf-8"><style>
   body { font: 15px Arial, sans-serif; margin: ${sample.image ? '24px' : '40px'}; color: #222; }
   p { margin: 0 0 8px; } p:first-child { font-size: 24px; font-weight: bold; }
+  table { border-collapse: collapse; margin: 0 0 16px; }
+  td { padding: 2px 14px 2px 0; text-align: center; white-space: nowrap; } td:first-child { text-align: left; }
   .code svg { width: ${sample.barcode && sample.barcode.format === 'PDF417' ? '320px' : '180px'}; height: auto; margin-top: 16px; }
 </style></head><body>
+${sample.logo ? `<p>${escape(sample.logo)}</p>` : ''}
+${sample.table ? `<table>${sample.table.map((row) => `<tr>${row.map((cell) => `<td>${escape(cell)}</td>`).join('')}</tr>`).join('')}</table>` : ''}
 ${sample.lines.map((line) => `<p>${escape(line)}</p>`).join('\n')}
 ${sample.barcode ? `<div class="code">${await barcodeSvg(sample.barcode.text, sample.barcode.format)}</div>` : ''}
 </body></html>`;
@@ -157,6 +177,12 @@ for (const sample of SAMPLES) {
 
 writeFileSync(join(OUT, 'expected.json'), JSON.stringify({
   near: NEAR,
-  samples: SAMPLES.map(({ name, image, lines, barcode, expect }) => ({ file: name + (image ? '.png' : '.pdf'), lines, barcode: barcode ? barcode.text : '', expect }))
+  // The text lines as the PDF gives them: logo, table rows (cells side by side), paragraphs
+  samples: SAMPLES.map(({ name, image, logo, table, lines, barcode, expect }) => ({
+    file: name + (image ? '.png' : '.pdf'),
+    lines: [...(logo ? [logo] : []), ...(table || []).map((row) => row.filter(Boolean).join(' ')), ...lines],
+    barcode: barcode ? barcode.text : '',
+    expect
+  }))
 }, null, 2));
 console.log('wrote   samples/expected.json');

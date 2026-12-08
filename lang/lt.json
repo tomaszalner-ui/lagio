@@ -544,6 +544,7 @@
   "ticket.otherFlights": "Bilietas turi ir kitą skrydį ({flights}) – jį pridėkite kaip atskirą rezervaciją.",
   "ticket.seat": "Vieta {seat}",
   "ticket.carriageSeat": "Vagonas {carriage}, vieta {seat}",
+  "news.v0_12_1": "Spausdinami „Booking.com“ patvirtinimai dabar perskaitomi teisingai: apgyvendinimo pavadinimas, adresas, atvykimo ir išvykimo datos su laiku, galutinė kaina ir užsakymo numeris.",
   "news.v0_12_0": "Rezervacijos forma pildosi pati: palieskite „Pildyti iš bilieto“ ir pasirinkite PDF bilietą, viešbučio patvirtinimą ar įlaipinimo talono ekrano nuotrauką (arba Android telefone bendrinkite bilietą į Lagio). Lagio perskaito datas, laikus, maršrutą, užsakymo kodą ir kainą, o užpildytus laukus pažymi – patikrinkite juos ir išsaugokite. Bilietas skaitomas tik telefone.",
   "news.v0_11_0": "Kelionės plane atsirado „Norimos vietos“: čia galite rinkti vietas, kurias norite aplankyti, dar nežinodami dienos. Android telefone vietą „Google Maps“ programėlėje bendrinkite į Lagio, o iPhone – nukopijuokite ir įklijuokite į vietos pavadinimą. Pavadinimas, adresas ir nuoroda į tikslią vietą žemėlapyje užsipildo patys.",
   "news.v0_10_0": "Android telefone Lagio dabar yra meniu „Bendrinti“: PDF bilietą, nuotrauką ar „Google Maps“ vietą galite atsiųsti tiesiai į kelionę. Jei Lagio ten dar nematote, palaukite: telefonas programėlę atnaujina pats, tai gali užtrukti kelias dienas.",

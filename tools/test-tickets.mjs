@@ -66,7 +66,7 @@ if (existsSync(expectedFile)) {
   for (const sample of samples) {
     // A screenshot gives no text (that needs OCR, step D): only the barcode
     const lines = sample.file.endsWith('.png') ? [] : sample.lines;
-    const result = readTicket({ lines, barcodes: sample.barcode ? [sample.barcode] : [] }, { near: sampleNear });
+    const result = readTicket({ lines, barcodes: sample.barcode ? [sample.barcode] : [], fileName: sample.file }, { near: sampleNear });
     if (sample.expect.nothing) {
       same(sample.file + ': nothing found', result.values, {}); // a guessed type alone does not count
       continue;

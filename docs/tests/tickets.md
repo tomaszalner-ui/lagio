@@ -1,6 +1,6 @@
-# Tests: Pildyti iš bilieto (version 0.12.0)
+# Tests: Pildyti iš bilieto (version 0.12.0, 0.12.1)
 
-✔ = passed in headless Edge on 2026-12-08 (`node tools/browser.mjs`, with the made-up tickets from `node tools/make-samples.mjs`; in both `localhost` and `[::1]` production mode). The reading rules alone: `node tools/test-tickets.mjs` (113 checks). "Phone" = to check on a phone with real tickets.
+✔ = passed in headless Edge on 2026-12-08 (`node tools/browser.mjs`, with the made-up tickets from `node tools/make-samples.mjs`; in both `localhost` and `[::1]` production mode). The reading rules alone: `node tools/test-tickets.mjs` (125 checks). "Phone" = to check on a phone with real tickets.
 
 | # | Steps | Expected | Result |
 | --- | --- | --- | --- |
@@ -8,6 +8,7 @@
 | 2 | airBaltic boarding pass (Aztec barcode, date 22DEC26). | RIX → VNO, 22 Dec 14:10 → 15:05, airBaltic BT 341, 5XQ9TR, Vieta 3A. | ✔ |
 | 3 | Wizz Air boarding pass with a return flight in the barcode (QR). | First flight filled; notice "Bilietas turi ir kitą skrydį (LTN → VNO, gruodžio 28 d.) – jį pridėkite kaip atskirą rezervaciją." | ✔ |
 | 4 | Booking.com confirmation in Lithuanian, and one in English. | Nakvynė, hotel name, address, check-in/out dates and times (check-out "iki 11:00"), booking number, total price € (not the per-night price), Booking.com; the order date is not taken as the stay date. | ✔ |
+| 4b | Booking.com's printed confirmation (0.12.1): dates in a table (day / month / weekday / times, no year), "PRICE" heading, booking number only in the file name `Confirmation_<number>.pdf`. Made-up copy + the owner's real one (local only). | Name without the table headings, address without "19 27 1 / 8", check-in 15:00 / check-out 10:00 on the right days (the weekday confirms the year), total "Price € 471.04" (not the apartment line), booking number from the file name. | ✔ |
 | 5 | LTG Link and Trenitalia train tickets. | Traukinys, "Vilnius → Kaunas" / "Roma Termini → Firenze S.M.N.", times, "LTG Link 704" / "Trenitalia 9531", code, price, note "Vagonas 3, vieta 42". | ✔ |
 | 6 | A PDF with no booking in it. | "Šiame faile rezervacijos duomenų rasti nepavyko. Užpildykite ranka – failas vis tiek bus pridėtas." Nothing highlighted. | ✔ |
 | 7 | A boarding pass screenshot (PNG, QR). | Filled from the barcode: STN → VNO, 28 Dec, Ryanair FR 2862, Z9PL4M, Vieta 21A. | ✔ |

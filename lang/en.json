@@ -532,6 +532,7 @@
   "ticket.otherFlights": "The ticket also has another flight ({flights}); add it as a separate booking.",
   "ticket.seat": "Seat {seat}",
   "ticket.carriageSeat": "Carriage {carriage}, seat {seat}",
+  "news.v0_12_1": "Printed Booking.com confirmations are now read correctly: the property name, address, check-in and check-out dates and times, the total price and the booking number.",
   "news.v0_12_0": "The booking form fills itself in: tap \"Fill in from a ticket\" and choose a PDF ticket, a hotel confirmation or a screenshot of a boarding pass (or share the ticket to Lagio on Android). Lagio reads the dates, times, route, booking code and price and highlights what it filled in: check it and save. The ticket is read on your phone only.",
   "news.v0_11_0": "The trip plan now has \"Places to visit\": collect places you want to see before you know the day. On Android, share a place from the Google Maps app to Lagio; on iPhone, copy it and paste it into the place name. The name, address and a link to the exact place on the map fill in by themselves.",
   "news.v0_10_0": "On Android, Lagio is now in the Share menu: send a PDF ticket, a photo or a Google Maps place straight into a trip. If Lagio is not there yet, wait: the phone updates the app by itself, which can take a few days.",

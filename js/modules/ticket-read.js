@@ -4,7 +4,7 @@
 // No screen code and no text here: words for the note (seat…) are added by
 // the screen.
 //
-// readTicket({ lines, barcodes }, { near }) returns
+// readTicket({ lines, barcodes, fileName }, { near }) returns
 //   {
 //     type: 'flight' | 'train' | … | null,
 //     values: { title, startDate, startTime, endDate, endTime, provider,
@@ -32,6 +32,14 @@ const MONTHS = {
 };
 const WORD = '[A-Za-zĄČĘĖĮŠŲŪŽąčęėįšųūž]';
 
+// Day of the week (0 = Sunday, as in JavaScript)
+const WEEKDAYS = {
+  sunday: 0, sun: 0, monday: 1, mon: 1, tuesday: 2, tue: 2, wednesday: 3, wed: 3, thursday: 4, thu: 4,
+  friday: 5, fri: 5, saturday: 6, sat: 6,
+  sekmadienis: 0, pirmadienis: 1, antradienis: 2, trečiadienis: 3, ketvirtadienis: 4, penktadienis: 5, šeštadienis: 6
+};
+const weekdayNumber = (word) => WEEKDAYS[String(word).toLowerCase().replace(/[.,]$/, '')];
+
 const pad = (n) => String(n).padStart(2, '0');
 
 function isoDate(year, month, day) {
@@ -42,11 +50,13 @@ function isoDate(year, month, day) {
 }
 
 // A date written without a year: the year that puts it closest to `near`
-function nearestYear(month, day, near) {
+// (and, when the day of the week is written too, a year where it matches)
+function nearestYear(month, day, near, weekday) {
   const year = Number(near.slice(0, 4));
   let best = '';
-  for (const candidate of [year - 1, year, year + 1]) {
+  for (const candidate of [year - 1, year, year + 1, year + 2]) {
     const iso = isoDate(candidate, month, day);
+    if (iso && weekday !== undefined && new Date(iso + 'T00:00:00Z').getUTCDay() !== weekday) continue;
     if (iso && (!best || Math.abs(Date.parse(iso) - Date.parse(near)) < Math.abs(Date.parse(best) - Date.parse(near)))) best = iso;
   }
   return best;
@@ -182,6 +192,51 @@ const EDGE_BEFORE = '(?<![\\p{L}\\d])';
 const EDGE_AFTER = '(?![\\p{L}\\d])';
 // A label: any of the words, as whole words; `then` is what must follow
 const label = (words, then = '') => new RegExp(`${EDGE_BEFORE}(?:${words})${EDGE_AFTER}${then}`, 'iu');
+
+// Booking.com's printed confirmation puts the dates in a table:
+//   Name           CHECK-IN       CHECK-OUT      UNITS NIGHTS
+//   Address: …     19             27             1 / 8
+//                  NOVEMBER       NOVEMBER
+//                  Thursday       Friday
+//                  15:00 - 00:00  08:00 - 10:00
+// Returns { start: { date, time }, end: { date, time }, head } or null.
+function tableDates(lines, labels, near) {
+  const head = lines.findIndex((line) => labels.start.test(line) && labels.end.test(line));
+  if (head < 0) return null;
+  const below = lines.slice(head, head + 8);
+  const words = (line) => line.match(/\p{L}+/gu) || [];
+  const monthLine = below.findIndex((line) => words(line).filter((word) => monthNumber(word)).length >= 2);
+  if (monthLine < 0) return null;
+  const months = words(below[monthLine]).map(monthNumber).filter(Boolean);
+  // The day numbers: the run of small numbers at the end of a line above the months
+  let days = null;
+  for (let index = monthLine - 1; index >= 0 && !days; index -= 1) {
+    const run = below[index].match(/((?:\s+|^)\d{1,2}(?:\s*\/\s*\d{1,2})?)+\s*$/);
+    const numbers = run ? (run[0].match(/\d{1,2}/g) || []).map(Number) : [];
+    if (numbers.length >= 2 && numbers[0] <= 31 && numbers[1] <= 31) days = numbers;
+  }
+  if (!days) return null;
+  const weekdays = below.map((line) => words(line).map(weekdayNumber).filter((day) => day !== undefined)).find((list) => list.length >= 2) || [];
+  const timeLine = below.slice(monthLine).map(findTimes).find((times) => times.length >= 2) || [];
+  const startDate = nearestYear(months[0], days[0], near, weekdays[0]);
+  let endDate = nearestYear(months[1], days[1], startDate || near, weekdays[1]);
+  if (startDate && endDate && endDate < startDate) endDate = nearestYear(months[1], days[1], startDate.replace(/^\d{4}/, (y) => String(+y + 1)), weekdays[1]);
+  if (!startDate) return null;
+  return {
+    head: lines[head],
+    start: { date: startDate, time: timeLine.length ? timeLine[0].time : '' },
+    end: { date: endDate, time: timeLine.length ? timeLine[timeLine.length - 1].time : '' }
+  };
+}
+
+// "…, Malta 19 27 1 / 8": numbers from the table next to the address
+const stripTableNumbers = (text) => text.replace(/(?:\s+\d{1,2}(?:\s*\/\s*\d{1,2})?){2,}\s*$/, '').trim();
+
+// Booking.com names its file "Confirmation_6285765292.pdf"
+function codeFromFileName(name) {
+  const match = String(name || '').match(/(?:confirmation|booking|reservation|ticket|bilietas|uzsakymas|užsakymas)[_\s-]*([A-Z0-9]{6,})/i);
+  return match && /\d/.test(match[1]) ? match[1].toUpperCase() : '';
+}
 
 const LABELS = {
   code: label('booking reference|booking ref\\.?|reservation (?:code|number|no\\.?)|confirmation (?:code|number|no\\.?)|booking (?:number|code|no\\.?)|PNR|record locator|užsakymo (?:numeris|nr\\.?|kodas)|rezervacijos (?:kodas|numeris|nr\\.?)|patvirtinimo (?:numeris|kodas)|bilieto (?:numeris|nr\\.?)|ticket (?:number|no\\.?)|order (?:number|no\\.?)'),
@@ -335,11 +390,15 @@ function findPrice(lines) {
     if (money && (!best || money.minor > best.minor)) best = money;
   }
   if (best) return best;
+  // Then prices written on the label's own line (the largest), and only then
+  // a heading like "PRICE" with the amount on the next line
+  let below = null;
   for (const { rest, next } of afterLabel(lines, LABELS.price)) {
-    const money = findMoney(rest) || (rest.trim() ? null : findMoney(next));
-    if (money) return money;
+    const money = findMoney(rest);
+    if (money && (!best || money.minor > best.minor)) best = money;
+    if (!money && !rest.trim() && !below) below = findMoney(next);
   }
-  return null;
+  return best || below;
 }
 
 // ---------- the whole ticket ----------
@@ -351,7 +410,7 @@ function cleanLines(lines) {
 // The type's set of start/end labels
 const whenKind = (type) => (type === 'flight' ? 'flight' : ['train', 'bus', 'ferry'].includes(type) ? 'travel' : type === 'stay' ? 'stay' : 'other');
 
-function readText(lines, near) {
+function readText(lines, near, fileName) {
   const text = lines.join('\n');
   const brand = BRANDS.find((item) => item.re.test(text)) || null;
   const type = guessType(text, brand);
@@ -361,8 +420,9 @@ function readText(lines, near) {
 
   // When
   const labels = WHEN_LABELS[whenKind(type)];
-  const start = whenAfter(lines, labels.start, near);
-  const end = whenAfter(lines, labels.end, near, { lastTime: type === 'stay' });
+  const table = type === 'stay' ? tableDates(lines, labels, near) : null;
+  const start = table ? { ...table.start, rest: '' } : whenAfter(lines, labels.start, near);
+  const end = table ? { ...table.end, rest: '' } : whenAfter(lines, labels.end, near, { lastTime: type === 'stay' });
   const travelLines = lines.filter((line) => !NOT_TRAVEL_DATES.test(line));
   const anyDate = (whenAfter(travelLines, LABELS.date, near).date) || (travelLines.map((line) => findDates(line, near)[0]).find(Boolean) || {}).iso || '';
   const startDate = start.date || (start.time ? anyDate : '');
@@ -376,7 +436,7 @@ function readText(lines, near) {
   if (!values.startDate && anyDate) values.startDate = anyDate;
 
   // Who and what
-  const code = findCode(lines);
+  const code = findCode(lines) || codeFromFileName(fileName);
   if (code) values.confirmationCode = code;
   const money = findPrice(lines);
   if (money) {
@@ -420,11 +480,13 @@ function readText(lines, near) {
     const address = afterLabel(lines, LABELS.address)[0];
     if (address) {
       const value = address.rest || address.next;
-      if (value && !LABELS.address.test(value)) values.address = value.slice(0, 200);
+      if (value && !LABELS.address.test(value)) values.address = stripTableNumbers(value).slice(0, 200);
     }
     const named = afterLabel(lines, LABELS.stayName).find((item) => item.rest && item.rest.length <= 80);
     if (named) values.title = named.rest;
-    else if (address && address.index > 0) {
+    else if (table && table.head.match(labels.start).index > 2) {
+      values.title = table.head.slice(0, table.head.match(labels.start).index).trim(); // "Name  CHECK-IN …"
+    } else if (address && address.index > 0) {
       const before = lines[address.index - 1];
       if (before.length >= 3 && before.length <= 80 && !findDates(before, near).length && !/[:]/.test(before)) values.title = before;
     }
@@ -456,8 +518,8 @@ function addBoardingPass(result, pass, near) {
   result.otherLegs = others.map((other) => ({ from: other.from, to: other.to, date: dateFromDayOfYear(other.dayOfYear, date) }));
 }
 
-export function readTicket({ lines = [], barcodes = [] } = {}, { near }) {
-  const result = readText(cleanLines(lines), near);
+export function readTicket({ lines = [], barcodes = [], fileName = '' } = {}, { near }) {
+  const result = readText(cleanLines(lines), near, fileName);
   result.otherLegs = [];
   const pass = barcodes.map(parseBcbp).find(Boolean);
   if (pass) addBoardingPass(result, pass, near);

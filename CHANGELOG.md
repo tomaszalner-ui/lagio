@@ -2,6 +2,7 @@
 
 One line per version: date, version, what changed in plain words.
 
+- 2026-12-08 · 0.12.1 · Printed Booking.com confirmations (dates in a table, no year, booking number only in the file name) now fill in correctly: name, address, check-in/out with times, total price, booking number.
 - 2026-12-08 · 0.12.0 · New bookings fill themselves in from a ticket: "Pildyti iš bilieto" (or a ticket shared to Lagio) reads a PDF ticket, hotel confirmation or boarding pass screenshot on the phone, including the boarding pass barcode, and highlights what it filled in. Nothing is saved until you tap Sukurti.
 - 2026-12-08 · 0.11.0 · "Norimos vietos" in the trip plan: places without a day yet. A Google Maps place shared to Lagio (or pasted on iPhone) fills in name, address and the exact map link; pick a day now or later.
 - 2026-12-08 · 0.10.0 · On Android, Lagio is in the Share menu: a PDF or photo goes to a new booking, an existing booking or the trip's other documents; shared text (a Google Maps place too) becomes a note.

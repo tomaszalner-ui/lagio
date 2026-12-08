@@ -147,7 +147,7 @@ function BookingFormFields({ trip, booking }) {
     setTicket({ status: 'reading', otherLegs: [] });
     let result = null;
     try {
-      result = readTicket(await scanTicket(file), { near: trip.startDate || todayIso() });
+      result = readTicket({ ...(await scanTicket(file)), fileName: file.name }, { near: trip.startDate || todayIso() });
     } catch (error) {
       console.error(error); // an unreadable file: the user fills in by hand
     }
