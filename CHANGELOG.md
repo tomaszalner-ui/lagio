@@ -2,6 +2,7 @@
 
 One line per version: date, version, what changed in plain words.
 
+- 2026-12-08 · 0.10.0 · On Android, Lagio is in the Share menu: a PDF or photo goes to a new booking, an existing booking or the trip's other documents; shared text (a Google Maps place too) becomes a note.
 - 2026-11-30 · 0.9.2 · Lagio now lives at lagio.lt. No feedback address yet: Apie Lagio says it is coming soon.
 - 2026-11-30 · 0.9.1 · "Apie Lagio" (linked under the trip list) and "Privatumas" pages; the automatic exchange rate can be switched off in Settings, then Lagio makes no requests at all.
 - 2026-11-30 · 0.9.0 · Settings (⚙ at the top): export all trips (archived too) and your own packing templates into one backup file, optionally locked with a password; importing it lets you choose per trip (import, skip, replace, add as a copy) and saves all or nothing. Language can also be changed there.

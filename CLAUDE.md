@@ -29,7 +29,7 @@ Run `node tools/check.mjs` before every commit (language keys, hard-coded text, 
 ## Folder map
 ```
 /index.html  /manifest.json  /sw.js  /CHANGELOG.md
-/js/          app.js db.js store.js router.js i18n.js pwa.js transfer.js crypto.js rates.js config.js
+/js/          app.js db.js store.js router.js i18n.js pwa.js transfer.js crypto.js rates.js config.js share.js
 /js/modules/  trips itinerary bookings checklist spending notes (one .js file each)
 /js/ui/       screens and shared components (html.js, shell.js, empty-state.js, …)
 /lang/        lt.json en.json (flat keys like "home.title"; plurals as {one, few, many, other})
@@ -89,6 +89,7 @@ Technical decisions made while building (the full list is in the plan doc and th
 | Exchange rates | `js/rates.js` is the only network call: `api.frankfurter.dev/v1/<date or latest>?from=XXX&to=EUR` (ECB; future days use latest). Every rate saved in setting `rates` for offline use; offline falls back to the newest saved rate of that currency ("Išsaugotas kursas"), else the user types the euro amount. Typing the euro amount makes it manual; clearing it brings the rate back. check.mjs allows the line marked "allowed network call" only in rates.js |
 | Notes | `note { title, body }`, plain text; list sorted by last change. Saves by itself 600 ms after typing, on Baigti, on leaving the screen and when the app goes to the background; an empty note is never saved and an emptied one is deleted (Undo). Viewing: phone numbers (+… or 0/8…, 8+ digits), e-mails and web addresses are links (`linkParts`); Kopijuoti; Dideliu šriftu (full-screen). Pinning notes: later |
 | Kas naujo | `#/news` lists versions from `NEWS` (newest first; older milestones grouped as 0.1–0.6), texts in lang files. Home shows a one-time strip after an update (setting `newsSeen` ≠ app version and the version has news); tapping it, opening the list or ✕ marks it seen. A fresh install with no trips is marked seen silently. Footer: "Lagio x.y.z · Kas naujo" |
+| Share target | manifest `share_target` (POST multipart to `./share-target`; PDF and images as `files`, plus title/text/url). Android only (installed app); iPhone has no web share target. sw.js `receiveShare` keeps it in the `lagio-share` cache (meta + files under `share-inbox/`, one share at a time, never deleted on activate) and redirects 303 to `#/share`; `js/share.js` reads/clears it, drops it after 24 h. Screen `#/share`: trip (not archived; current/upcoming first) → PDF/image to Nauja rezervacija (files handed over in memory, attached when the booking is saved), Esama rezervacija or Kiti dokumentai; text → note (shared title = note title, the rest in the body; Google Maps text too until Norimos vietos). Over 20 MB asks first. Home strip while a share waits. Next steps: B ticket reading, C Norimos vietos (places = plan items without a date), D OCR |
 | Booking types | flight, train, bus, ferry, car, stay, event, other; start/end labels follow the type. Address opens a Google Maps search link (tapped by the user, not fetched) |
 
 ## Build order (phase 1)

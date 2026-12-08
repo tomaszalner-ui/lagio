@@ -9,6 +9,7 @@ import { t } from '../i18n.js';
 import { paths } from '../router.js';
 import { groupTrips, todayIso } from '../modules/trips.js';
 import { shouldShowNews, markNewsSeen } from '../modules/news.js';
+import { hasShare } from '../share.js';
 import { EmptyState } from './empty-state.js';
 import { ImportDialog } from './import-dialog.js';
 import { Suitcase, PlusIcon, ImportIcon, StarIcon, CloseIcon } from './illustrations.js';
@@ -24,6 +25,15 @@ function NewsStrip({ onDismiss }) {
       <button type="button" class="backup-close" aria-label=${t('common.close')} title=${t('common.close')} onClick=${onDismiss}>
         <${CloseIcon} />
       </button>
+    </div>`;
+}
+
+// Something shared into Lagio was not saved yet (e.g. the trip was missing)
+function ShareStrip() {
+  return html`
+    <div class="backup-strip share-strip" role="status">
+      <${ImportIcon} />
+      <a class="backup-text news-strip-link" href=${paths.share()}>${t('share.pendingStrip')}</a>
     </div>`;
 }
 
@@ -53,16 +63,18 @@ export function Home() {
   const archivedCount = trips.length - visible.length;
   const groups = groupTrips(visible, today);
   const [showNews, setShowNews] = useState(false);
+  const [shareWaiting, setShareWaiting] = useState(false);
 
   useEffect(() => {
     shouldShowNews(trips.length > 0).then(setShowNews).catch((error) => console.error(error));
+    hasShare().then(setShareWaiting).catch((error) => console.error(error));
   }, []);
 
   function dismissNews() {
     setShowNews(false);
     markNewsSeen().catch((error) => console.error(error));
   }
-  const newsStrip = showNews && html`<${NewsStrip} onDismiss=${dismissNews} />`;
+  const newsStrip = html`${shareWaiting && html`<${ShareStrip} />`}${showNews && html`<${NewsStrip} onDismiss=${dismissNews} />`}`;
 
   function onPickImport(event) {
     const file = event.currentTarget.files[0];

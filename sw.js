@@ -5,6 +5,8 @@
 //   lagio-v<VERSION>           the app's own files; replaced with every release
 //   lagio-pdfjs-<PDF.js ver.>  PDF.js (about 4 MB); kept between releases and
 //                              downloaded again only when PDF.js is upgraded
+// and, only for a moment, lagio-share: something shared into Lagio from
+// another app (see receiveShare below and js/share.js).
 //
 // Releasing a new version:
 //   1. node tools/update-sw.mjs <new version>   (sets VERSION, refreshes the
@@ -14,11 +16,14 @@
 // FILES, PDFJS_FILES and PDFJS_VERSION are written by tools/update-sw.mjs;
 // `node tools/check.mjs` checks them.
 
-const VERSION = '0.9.2';
+const VERSION = '0.10.0';
 const CACHE = 'lagio-v' + VERSION;
 
 const PDFJS_VERSION = '6.5.438';
 const PDFJS_CACHE = 'lagio-pdfjs-' + PDFJS_VERSION;
+
+// Shared files and text wait here until the app has saved them (js/share.js)
+const SHARE_CACHE = 'lagio-share';
 
 const FILES = [
   './',
@@ -42,6 +47,7 @@ const FILES = [
   'js/pwa.js',
   'js/rates.js',
   'js/router.js',
+  'js/share.js',
   'js/store.js',
   'js/transfer.js',
   'js/ui/about.js',
@@ -67,6 +73,7 @@ const FILES = [
   'js/ui/pdf-view.js',
   'js/ui/places-input.js',
   'js/ui/settings.js',
+  'js/ui/share-screen.js',
   'js/ui/shell.js',
   'js/ui/toast.js',
   'js/ui/today-card.js',
@@ -308,13 +315,14 @@ self.addEventListener('install', (event) => {
 });
 
 // Activate: delete the copies of older versions (and of an older PDF.js),
-// but never the current ones
+// but never the current ones, nor a share that is still waiting
 self.addEventListener('activate', (event) => {
+  const keep = [CACHE, PDFJS_CACHE, SHARE_CACHE];
   event.waitUntil(
     caches.keys()
       .then((names) => Promise.all(
         names
-          .filter((name) => name.startsWith('lagio-') && name !== CACHE && name !== PDFJS_CACHE)
+          .filter((name) => name.startsWith('lagio-') && !keep.includes(name))
           .map((name) => caches.delete(name))
       ))
       .then(() => self.clients.claim())
@@ -329,11 +337,46 @@ self.addEventListener('message', (event) => {
 // Every file request from the app
 self.addEventListener('fetch', (event) => {
   const request = event.request;
+  const url = new URL(request.url);
+  // Something shared from another app (manifest.json "share_target")
+  if (request.method === 'POST' && url.origin === self.location.origin && url.pathname.endsWith('/share-target')) {
+    event.respondWith(receiveShare(request));
+    return;
+  }
   // Only our own files. Anything else goes to the network untouched.
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
 
   event.respondWith(IS_DEV ? networkFirst(request) : cacheFirst(request));
 });
+
+// Keeps the shared files and text in SHARE_CACHE (replacing an older share),
+// then opens the app's "Gauta" screen, which asks where to save them.
+async function receiveShare(request) {
+  const at = (path) => new URL(path, self.registration.scope).href;
+  try {
+    const form = await request.formData();
+    await caches.delete(SHARE_CACHE);
+    const cache = await caches.open(SHARE_CACHE);
+    const files = form.getAll('files').filter((file) => typeof file === 'object' && file.size > 0);
+    const meta = {
+      receivedAt: new Date().toISOString(),
+      title: String(form.get('title') || ''),
+      text: String(form.get('text') || ''),
+      url: String(form.get('url') || ''),
+      files: []
+    };
+    for (const [index, file] of files.entries()) {
+      const key = 'share-inbox/file-' + index;
+      await cache.put(at(key), new Response(file, { headers: { 'Content-Type': file.type || 'application/octet-stream' } }));
+      meta.files.push({ key, name: file.name || '', type: file.type || '', size: file.size });
+    }
+    await cache.put(at('share-inbox/meta'), new Response(JSON.stringify(meta), { headers: { 'Content-Type': 'application/json' } }));
+  } catch (error) {
+    console.error('Share not received:', error); // the screen then says nothing arrived
+  }
+  // 303 = open this address with a normal GET
+  return Response.redirect(at('./#/share'), 303);
+}
 
 // Published app: use the saved copy; ask the network only if it is missing.
 async function cacheFirst(request) {

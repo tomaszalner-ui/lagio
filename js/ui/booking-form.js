@@ -5,7 +5,10 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from './html.js';
-import { useStore, reloadBookings } from '../store.js';
+import { useStore, reloadBookings, reloadDocuments } from '../store.js';
+import { addDocument } from '../modules/documents.js';
+import { filesForNewBooking, clearShare } from '../share.js';
+import { PaperclipIcon } from './illustrations.js';
 import { t, currencyName, parseAmount, amountForInput } from '../i18n.js';
 import { navigate, paths } from '../router.js';
 import { CURRENCIES } from '../modules/trips.js';
@@ -93,6 +96,8 @@ function BookingFormFields({ trip, booking }) {
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const latest = useRef(values); // newest values right away (see trip-form.js)
+  // Files shared into Lagio for this new booking (share-screen.js); attached on save
+  const [sharedFiles] = useState(() => (booking ? [] : filesForNewBooking(trip.id)));
 
   const labels = timeLabels(values.type);
   const kind = timeLabelKind(values.type);
@@ -128,12 +133,28 @@ function BookingFormFields({ trip, booking }) {
     try {
       const saved = booking ? await updateBooking(booking.id, input) : await createBooking(trip.id, input);
       await reloadBookings(trip.id);
+      if (sharedFiles.length) await attachShared(saved.id);
       navigate(paths.booking(trip.id, saved.id), { replace: true });
     } catch (error) {
       console.error(error);
       showToast({ text: t('common.error') });
       setSaving(false);
     }
+  }
+
+  // The booking is already saved: a file that fails only gets a message,
+  // so saving again cannot make a second booking
+  async function attachShared(bookingId) {
+    for (const file of sharedFiles) {
+      try {
+        await addDocument(trip.id, file, { bookingId });
+      } catch (error) {
+        console.error(error);
+        showToast({ text: error && error.name === 'QuotaExceededError' ? t('documents.noSpace') : t('documents.addFailed', { name: file.name }) });
+      }
+    }
+    await clearShare().catch((error) => console.error(error));
+    await reloadDocuments(trip.id);
   }
 
   // A date + time pair (start or end)
@@ -176,6 +197,11 @@ function BookingFormFields({ trip, booking }) {
       <h1 class="screen-title screen-head">
         ${booking ? t('bookingForm.editTitle') : t('bookingForm.newTitle')}
       </h1>
+      ${sharedFiles.length > 0 && html`
+        <p class="share-attach" role="status">
+          <${PaperclipIcon} />
+          <span>${t('bookingForm.sharedFiles', { names: sharedFiles.map((file) => file.name || t('documents.untitled')).join(', ') })}</span>
+        </p>`}
 
       <form class="form" onSubmit=${save} noValidate>
         <div class="field">
