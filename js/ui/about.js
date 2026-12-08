@@ -11,7 +11,7 @@ import { RATES_SOURCE } from '../rates.js';
 import { ChevronLeft } from './illustrations.js';
 
 // Change this date whenever the privacy text changes
-const PRIVACY_UPDATED = '2026-11-30';
+const PRIVACY_UPDATED = '2026-12-08';
 
 // The feedback link: opens the phone's mail app with the version in the subject
 function MailLink() {
@@ -50,6 +50,7 @@ export function Privacy() {
   const points = [
     t('privacy.noData'),
     t('privacy.onDevice'),
+    t('privacy.tickets'),
     t('privacy.rates', { source: RATES_SOURCE.name, host: RATES_SOURCE.host }),
     t('privacy.hosting', { host: HOSTING_NAME }),
     t('privacy.maps'),

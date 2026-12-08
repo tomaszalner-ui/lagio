@@ -9,7 +9,8 @@
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { ROOT, appFiles as listAppFiles, isPdfjsFile, pdfjsVersion } from './app-files.mjs';
+import { execSync } from 'node:child_process';
+import { ROOT, appFiles as listAppFiles, isPdfjsFile, isZxingFile, isLibraryFile, pdfjsVersion, zxingVersion } from './app-files.mjs';
 
 const problems = [];
 const warnings = [];
@@ -166,7 +167,16 @@ const swList = (name) => {
   const block = (sw.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\n\\];`)) || [])[1] || '';
   return [...block.matchAll(/'([^']+)'/g)].map((m) => m[1]);
 };
-if (swList('FILES').some(isPdfjsFile)) problems.push('sw.js FILES contains PDF.js files (they belong in PDFJS_FILES)');
+if (swList('FILES').some(isLibraryFile)) problems.push('sw.js FILES contains PDF.js or zxing files (they belong in PDFJS_FILES / ZXING_FILES)');
+if (swList('ZXING_FILES').some((f) => !isZxingFile(f))) problems.push('sw.js ZXING_FILES contains non-zxing files');
+const swZxingVersion = (sw.match(/const ZXING_VERSION = '([^']*)'/) || [])[1];
+if (swZxingVersion !== zxingVersion()) {
+  problems.push(`sw.js ZXING_VERSION is "${swZxingVersion}" but vendor/zxing is ${zxingVersion()} (run: node tools/update-sw.mjs)`);
+}
+// The barcode reader must never fetch its .wasm from a CDN (rule 5)
+for (const file of filesIn('vendor/zxing').filter((f) => f.endsWith('.js'))) {
+  if (/https?:\/\/|jsdelivr|unpkg/.test(read(file))) problems.push(`${file}: contains a web address (the .wasm must load from vendor/zxing/)`);
+}
 if (swList('PDFJS_FILES').some((f) => !isPdfjsFile(f))) problems.push('sw.js PDFJS_FILES contains non-PDF.js files');
 const swPdfjsVersion = (sw.match(/const PDFJS_VERSION = '([^']*)'/) || [])[1];
 if (swPdfjsVersion !== pdfjsVersion()) {
@@ -206,6 +216,14 @@ for (const file of jsFiles) {
       warnings.push(`${file}: network address "${match[0]}". Only the exchange-rate fetch is allowed.`);
     }
   }
+}
+
+// ---------- 6. ticket samples stay off GitHub (and so off the website) ----------
+try {
+  const tracked = execSync('git ls-files samples', { cwd: ROOT, encoding: 'utf8' }).trim();
+  if (tracked) problems.push('Files in samples/ are tracked by git (they must never be published):\n  ' + tracked.split('\n').join('\n  '));
+} catch {
+  warnings.push('git not found: could not check that samples/ is not tracked');
 }
 
 // ---------- report ----------

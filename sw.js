@@ -5,6 +5,8 @@
 //   lagio-v<VERSION>           the app's own files; replaced with every release
 //   lagio-pdfjs-<PDF.js ver.>  PDF.js (about 4 MB); kept between releases and
 //                              downloaded again only when PDF.js is upgraded
+//   lagio-zxing-<zxing ver.>   the barcode reader for tickets (about 1 MB),
+//                              kept the same way
 // and, only for a moment, lagio-share: something shared into Lagio from
 // another app (see receiveShare below and js/share.js).
 //
@@ -13,14 +15,18 @@
 //      file lists and the PDF.js version) and add a CHANGELOG.md entry
 //   2. publish. Phones download the new files in the background and show
 //      "A new version is available". Tapping Update switches over.
-// FILES, PDFJS_FILES and PDFJS_VERSION are written by tools/update-sw.mjs;
+// FILES, PDFJS_FILES, PDFJS_VERSION, ZXING_FILES and ZXING_VERSION are
+// written by tools/update-sw.mjs;
 // `node tools/check.mjs` checks them.
 
-const VERSION = '0.11.0';
+const VERSION = '0.12.0';
 const CACHE = 'lagio-v' + VERSION;
 
 const PDFJS_VERSION = '6.5.438';
 const PDFJS_CACHE = 'lagio-pdfjs-' + PDFJS_VERSION;
+
+const ZXING_VERSION = '3.1.8';
+const ZXING_CACHE = 'lagio-zxing-' + ZXING_VERSION;
 
 // Shared files and text wait here until the app has saved them (js/share.js)
 const SHARE_CACHE = 'lagio-share';
@@ -35,6 +41,7 @@ const FILES = [
   'js/crypto.js',
   'js/db.js',
   'js/i18n.js',
+  'js/modules/bcbp.js',
   'js/modules/bookings.js',
   'js/modules/checklist.js',
   'js/modules/documents.js',
@@ -44,12 +51,15 @@ const FILES = [
   'js/modules/notes.js',
   'js/modules/packing-templates.js',
   'js/modules/spending.js',
+  'js/modules/ticket-read.js',
   'js/modules/trips.js',
+  'js/pdfjs.js',
   'js/pwa.js',
   'js/rates.js',
   'js/router.js',
   'js/share.js',
   'js/store.js',
+  'js/ticket-scan.js',
   'js/transfer.js',
   'js/ui/about.js',
   'js/ui/archive.js',
@@ -290,6 +300,12 @@ const PDFJS_FILES = [
   'vendor/pdfjs/standard_fonts/LiberationSans-Regular.ttf'
 ];
 
+const ZXING_FILES = [
+  'vendor/zxing/es/reader/index.js',
+  'vendor/zxing/es/share.js',
+  'vendor/zxing/zxing_reader.wasm'
+];
+
 // While developing on your own computer, always try the newest files first
 const IS_DEV = ['localhost', '127.0.0.1'].includes(self.location.hostname);
 
@@ -297,12 +313,12 @@ const IS_DEV = ['localhost', '127.0.0.1'].includes(self.location.hostname);
 // old file into a new version
 const fresh = (url) => new Request(url, { cache: 'reload' });
 
-// Saves the PDF.js files that this PDF.js cache does not have yet
+// Saves the library files that its cache does not have yet
 // (normally none: they stay from the previous release)
-async function fillPdfjsCache() {
-  const cache = await caches.open(PDFJS_CACHE);
+async function fillLibraryCache(name, files) {
+  const cache = await caches.open(name);
   const have = new Set((await cache.keys()).map((request) => request.url));
-  const missing = PDFJS_FILES.filter((path) => !have.has(new URL(path, self.location).href));
+  const missing = files.filter((path) => !have.has(new URL(path, self.location).href));
   return cache.addAll(missing.map(fresh));
 }
 
@@ -310,7 +326,8 @@ async function fillPdfjsCache() {
 self.addEventListener('install', (event) => {
   event.waitUntil(Promise.all([
     caches.open(CACHE).then((cache) => cache.addAll(FILES.map(fresh))),
-    fillPdfjsCache()
+    fillLibraryCache(PDFJS_CACHE, PDFJS_FILES),
+    fillLibraryCache(ZXING_CACHE, ZXING_FILES)
   ]));
   // No skipWaiting() here: the new version waits until the user taps Update.
 });
@@ -318,7 +335,7 @@ self.addEventListener('install', (event) => {
 // Activate: delete the copies of older versions (and of an older PDF.js),
 // but never the current ones, nor a share that is still waiting
 self.addEventListener('activate', (event) => {
-  const keep = [CACHE, PDFJS_CACHE, SHARE_CACHE];
+  const keep = [CACHE, PDFJS_CACHE, ZXING_CACHE, SHARE_CACHE];
   event.waitUntil(
     caches.keys()
       .then((names) => Promise.all(

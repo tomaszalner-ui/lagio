@@ -35,6 +35,24 @@ export function pdfjsVersion() {
   return match[1];
 }
 
+// The barcode reader (zxing-wasm) also has its own cache
+export function isZxingFile(path) {
+  return path.startsWith('vendor/zxing/');
+}
+
+// Files that live in a library cache instead of the app's own cache
+export function isLibraryFile(path) {
+  return isPdfjsFile(path) || isZxingFile(path);
+}
+
+// The zxing-wasm version, read from the library itself ('3.1.8')
+export function zxingVersion() {
+  const source = readFileSync(join(ROOT, 'vendor', 'zxing', 'es', 'share.js'), 'utf8');
+  const match = source.match(/var \w+ = "(\d+\.\d+\.\d+)", \w+ = "[0-9a-f]{40}"/);
+  if (!match) throw new Error('zxing-wasm version not found in vendor/zxing/es/share.js');
+  return match[1];
+}
+
 export function appFiles() {
   return [
     './',

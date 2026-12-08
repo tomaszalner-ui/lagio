@@ -2802,3 +2802,76 @@ textarea {
 .share-place-address {
   display: block;
 }
+
+/* ---------- Pildyti iš bilieto (booking-form.js) ---------- */
+.ticket-fill {
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px dashed var(--color-border);
+  border-radius: 10px;
+}
+
+.ticket-fill-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.ticket-fill-button.is-disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.ticket-fill-hint {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.ticket-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+
+.ticket-status.is-filled {
+  color: #7a5b00;
+}
+
+.ticket-status.is-nothing,
+.ticket-status.is-other {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fdf3e2;
+  color: #7a4a06;
+}
+
+/* Fields filled in from a ticket, until the user edits them */
+.input.is-filled {
+  border-color: #d4a800;
+  background: #fff8db;
+}
+
+.type-option.is-filled {
+  box-shadow: 0 0 0 3px #f2cf4a;
+}
+
+.spinner {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation-duration: 3s; }
+}

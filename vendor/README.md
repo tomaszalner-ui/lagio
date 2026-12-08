@@ -15,10 +15,21 @@ Downloaded 2026-11-16 from jsDelivr and checked byte for byte against unpkg.
 | `pdfjs/pdf.worker.min.mjs` | PDF.js worker | 6.5.438 | `pdfjs-dist@6.5.438/legacy/build/pdf.worker.min.mjs` | Apache-2.0 |
 | `pdfjs/cmaps/` (169 files) | PDF.js character maps (Asian text) | 6.5.438 | `pdfjs-dist@6.5.438/cmaps/` | see `pdfjs/cmaps/LICENSE` |
 | `pdfjs/standard_fonts/` (16 files) | PDF.js standard fonts | 6.5.438 | `pdfjs-dist@6.5.438/standard_fonts/` | see the LICENSE files there |
+| `zxing/es/reader/index.js` | zxing-wasm barcode reader (ES module) | 3.1.8 | `zxing-wasm@3.1.8/dist/es/reader/index.js` | MIT (`zxing/LICENSE`) |
+| `zxing/es/share.js` | zxing-wasm shared code (**one line changed**, see below) | 3.1.8 | `zxing-wasm@3.1.8/dist/es/share.js` | MIT |
+| `zxing/zxing_reader.wasm` | zxing-cpp reader compiled to WebAssembly | 3.1.8 | `zxing-wasm@3.1.8/dist/reader/zxing_reader.wasm` | MIT / Apache-2.0 (zxing-cpp) |
 
 PDF.js was downloaded 2026-11-16 from jsDelivr; every file was checked against
 the SHA-256 that jsDelivr publishes for it, and the two main files also against unpkg.
 It is loaded only when a PDF is opened (`js/ui/pdf-view.js`).
+
+zxing-wasm was downloaded 2026-12-08 with `npm pack zxing-wasm@3.1.8` (npm checks the
+package against its published sha512). It reads boarding pass barcodes when the phone has no
+BarcodeDetector (iPhone, computers) and is loaded only then (`js/ticket-scan.js`).
+Changed in `zxing/es/share.js`: by default the library fetches its `.wasm` from the jsDelivr CDN;
+that address was replaced with `"vendor/zxing/" + e`, so it can only ever load our own copy
+(Lagio also sets `locateFile`, and `tools/check.mjs` fails if a web address appears in `vendor/zxing/`).
+When upgrading, make the same change. Like PDF.js it has its own offline cache (`lagio-zxing-<version>`).
 
 SHA-256:
 
@@ -29,6 +40,10 @@ ab33dd3f38059b9be4d5f5350128eefb2356639c4e0bbe9d9e8b3ba75847e9e4  htm.module.js
 7f839b2d4688b845c105ebf5d2f9803075f91ea0fe72bdaac176c3a04dd3d2c1  jszip.min.js
 522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42  pdfjs/pdf.min.mjs
 b4c8353ded0d88d2e2009574a29eb4e0c3ff7e942ecdf51ef5f71566a9667f31  pdfjs/pdf.worker.min.mjs
+67e75d4751c55d52a4ff1f2a16719cbadd0e19dc6c076089e238702c6fa6bb62  zxing/es/share.js (as downloaded)
+4ad8c91f46f9c0df60a6e8d116905c8143aac831e5f1465a9571e2989d5b9e40  zxing/es/share.js (after the change)
+3f295856339fca364d8077b6b86ac0b08db2301b786b227129890ca85aac0c46  zxing/es/reader/index.js
+8451d7fe72f3d8e9ced56c7b6805e8bab88a0c218bfcd25c47c0a999e8188f3d  zxing/zxing_reader.wasm
 ```
 
 ## Upgrading a library

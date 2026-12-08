@@ -12,8 +12,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { html } from './html.js';
 import { t } from '../i18n.js';
 import { PlusIcon, MinusIcon } from './illustrations.js';
+import { openPdf } from '../pdfjs.js';
 
-const PDFJS_FOLDER = 'vendor/pdfjs/';
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
 const ZOOM_STEP = 1.5;
@@ -21,21 +21,6 @@ const PAGE_PADDING = 8;           // px around the pages
 const MAX_CANVAS_PIXELS = 16e6;   // phones refuse larger canvases
 
 const clampZoom = (zoom) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
-const folderUrl = (path) => new URL(PDFJS_FOLDER + path, document.baseURI).href;
-
-// Loads PDF.js once, the first time a PDF is opened
-let libraryPromise = null;
-function loadLibrary() {
-  if (!libraryPromise) {
-    libraryPromise = import('pdfjs').then((lib) => {
-      // The "worker" does the heavy reading of the file in the background
-      lib.GlobalWorkerOptions.workerSrc = folderUrl('pdf.worker.min.mjs');
-      return lib;
-    });
-    libraryPromise.catch(() => { libraryPromise = null; });
-  }
-  return libraryPromise;
-}
 
 // One page: an empty box of the right size, drawn when it comes near the screen
 function PdfPage({ pdf, number, total, size, width, root }) {
@@ -109,16 +94,7 @@ export function PdfView({ blob }) {
     let stopped = false;
     (async () => {
       try {
-        const lib = await loadLibrary();
-        const data = new Uint8Array(await blob.arrayBuffer());
-        task = lib.getDocument({
-          data,
-          cMapUrl: folderUrl('cmaps/'),                 // Asian characters
-          cMapPacked: true,
-          standardFontDataUrl: folderUrl('standard_fonts/'), // fonts not inside the PDF
-          isEvalSupported: false,
-          verbosity: 0 // PDF.js reports only real errors in the console
-        });
+        task = await openPdf(new Uint8Array(await blob.arrayBuffer()));
         const doc = await task.promise;
         const pageSizes = [];
         for (let number = 1; number <= doc.numPages; number += 1) {

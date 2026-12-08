@@ -3,3 +3,6 @@
 Thumbs.db
 desktop.ini
 node_modules/
+
+# Ticket samples (made-up and real ones): never committed, so never published
+samples/

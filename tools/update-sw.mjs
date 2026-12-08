@@ -6,19 +6,22 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, appFiles, isPdfjsFile, pdfjsVersion } from './app-files.mjs';
+import { ROOT, appFiles, isPdfjsFile, isZxingFile, isLibraryFile, pdfjsVersion, zxingVersion } from './app-files.mjs';
 
 const file = join(ROOT, 'sw.js');
 let source = readFileSync(file, 'utf8');
 
 const all = appFiles();
 const format = (list) => list.map((path) => `  '${path}'`).join(',\n');
-const appList = all.filter((path) => !isPdfjsFile(path));
+const appList = all.filter((path) => !isLibraryFile(path));
 const pdfjsList = all.filter(isPdfjsFile);
+const zxingList = all.filter(isZxingFile);
 
 source = source.replace(/const FILES = \[[\s\S]*?\n\];/, `const FILES = [\n${format(appList)}\n];`);
 source = source.replace(/const PDFJS_FILES = \[[\s\S]*?\n\];/, `const PDFJS_FILES = [\n${format(pdfjsList)}\n];`);
 source = source.replace(/const PDFJS_VERSION = '[^']*';/, `const PDFJS_VERSION = '${pdfjsVersion()}';`);
+source = source.replace(/const ZXING_FILES = \[[\s\S]*?\n\];/, `const ZXING_FILES = [\n${format(zxingList)}\n];`);
+source = source.replace(/const ZXING_VERSION = '[^']*';/, `const ZXING_VERSION = '${zxingVersion()}';`);
 
 const version = process.argv[2];
 if (version) {
@@ -37,5 +40,5 @@ if (version) {
   const text = readFileSync(versionFile, 'utf8').replace(/APP_VERSION = '[^']*'/, `APP_VERSION = '${version}'`);
   writeFileSync(versionFile, text);
 }
-console.log(`sw.js: ${appList.length} app files + ${pdfjsList.length} PDF.js ${pdfjsVersion()} files` +
+console.log(`sw.js: ${appList.length} app files + ${pdfjsList.length} PDF.js ${pdfjsVersion()} files + ${zxingList.length} zxing-wasm ${zxingVersion()} files` +
   (version ? `, version ${version} (also js/version.js)` : ''));

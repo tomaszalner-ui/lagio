@@ -2,14 +2,23 @@
 // (#/trip/:id/bookings/:bookingId/edit).
 // BookingForm waits until the trip's bookings are loaded, then shows
 // BookingFormFields, which keeps the typed values in local state.
+// A new booking can be filled in from a ticket ("Pildyti iš bilieto", or a
+// file shared into Lagio): the file is read on the phone (ticket-scan.js,
+// modules/ticket-read.js), only empty fields are filled, they are
+// highlighted until edited, nothing is saved by itself, and the file is
+// attached when the booking is saved.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from './html.js';
 import { useStore, reloadBookings, reloadDocuments } from '../store.js';
-import { addDocument } from '../modules/documents.js';
-import { filesForNewBooking, clearShare } from '../share.js';
-import { PaperclipIcon } from './illustrations.js';
-import { t, currencyName, parseAmount, amountForInput } from '../i18n.js';
+import { addDocument, isLarge } from '../modules/documents.js';
+import { filesForNewBooking, clearShare, fileKind } from '../share.js';
+import { scanTicket } from '../ticket-scan.js';
+import { readTicket } from '../modules/ticket-read.js';
+import { todayIso } from '../modules/trips.js';
+import { PaperclipIcon, TicketIcon } from './illustrations.js';
+import { ConfirmDialog } from './dialog.js';
+import { t, currencyName, parseAmount, amountForInput, formatDate, formatFileSize } from '../i18n.js';
 import { navigate, paths } from '../router.js';
 import { CURRENCIES } from '../modules/trips.js';
 import {
@@ -49,6 +58,9 @@ const ERROR_TEXT = {
 const NOTICE_TEXT = {
   arrivalBeforeDeparture: 'bookingForm.notice.arrivalBeforeDeparture'
 };
+
+// Reading a ticket: status -> text key
+const TICKET_STATUS_TEXT = { reading: 'ticket.reading', filled: 'ticket.filled', already: 'ticket.already', nothing: 'ticket.nothing' };
 
 // Which input to focus for each error, in screen order
 const ERROR_FOCUS = [['title', 'booking-title'], ['startAt', 'booking-startDate'], ['endAt', 'booking-endDate'], ['price', 'booking-price']];
@@ -96,8 +108,24 @@ function BookingFormFields({ trip, booking }) {
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const latest = useRef(values); // newest values right away (see trip-form.js)
-  // Files shared into Lagio for this new booking (share-screen.js); attached on save
-  const [sharedFiles] = useState(() => (booking ? [] : filesForNewBooking(trip.id)));
+  // Files for this new booking: shared into Lagio (share-screen.js) or
+  // picked with "Pildyti iš bilieto"; attached when it is saved
+  const [files, setFiles] = useState(() => (booking ? [] : filesForNewBooking(trip.id)));
+  const fromShare = useRef(files.length > 0).current;
+  // Reading a ticket: '' | 'reading' | 'filled' | 'already' (found, but those
+  // fields were filled in already) | 'nothing'; otherLegs = more flights
+  const [ticket, setTicket] = useState({ status: '', otherLegs: [] });
+  const [filled, setFilled] = useState(() => new Set()); // fields filled from the ticket
+  const touched = useRef(new Set()); // fields the user changed (never overwritten)
+  const alive = useRef(true);
+  const [askLarge, setAskLarge] = useState(null); // a picked file over 20 MB
+
+  useEffect(() => {
+    // A shared ticket is read right away
+    const first = files.find((file) => fileKind(file) === 'pdf') || files.find((file) => fileKind(file) === 'image');
+    if (!booking && first) fillFromTicket(first);
+    return () => { alive.current = false; };
+  }, []);
 
   const labels = timeLabels(values.type);
   const kind = timeLabelKind(values.type);
@@ -108,8 +136,75 @@ function BookingFormFields({ trip, booking }) {
   function set(field, value) {
     latest.current = { ...latest.current, [field]: value };
     setValues(latest.current);
+    touched.current.add(field);
+    if (filled.has(field)) setFilled((current) => new Set([...current].filter((name) => name !== field)));
     const errorField = { startDate: 'startAt', endDate: 'endAt', priceText: 'price' }[field] || field;
     if (errors[errorField]) setErrors((current) => ({ ...current, [errorField]: undefined }));
+  }
+
+  // Reads the ticket and fills in the fields that are still empty
+  async function fillFromTicket(file) {
+    setTicket({ status: 'reading', otherLegs: [] });
+    let result = null;
+    try {
+      result = readTicket(await scanTicket(file), { near: trip.startDate || todayIso() });
+    } catch (error) {
+      console.error(error); // an unreadable file: the user fills in by hand
+    }
+    if (!alive.current) return;
+    const found = result ? result.values : {};
+    const now = latest.current;
+    const next = { ...now };
+    const marks = new Set(filled);
+    const free = (field) => !touched.current.has(field) && !String(now[field] || '').trim();
+    const put = (field, value) => {
+      if (!value || !free(field)) return;
+      next[field] = value;
+      marks.add(field);
+    };
+    put('title', found.title);
+    put('startDate', found.startDate);
+    if (next.startDate) put('startTime', found.startTime);
+    put('endDate', found.endDate);
+    if (next.endDate) put('endTime', found.endTime);
+    put('provider', found.provider);
+    put('confirmationCode', found.confirmationCode);
+    put('address', found.address);
+    if (found.price && free('priceText') && !touched.current.has('currency')) {
+      next.currency = found.currency;
+      next.priceText = amountForInput(found.price, found.currency);
+      marks.add('priceText');
+      marks.add('currency');
+    }
+    if (result && (result.seat || result.carriage)) {
+      put('note', result.carriage && result.seat
+        ? t('ticket.carriageSeat', { carriage: result.carriage, seat: result.seat })
+        : t('ticket.seat', { seat: result.seat || result.carriage }));
+    }
+    const anything = marks.size > filled.size;
+    if (anything && result.type && !touched.current.has('type') && !filled.has('type')) {
+      next.type = result.type;
+      marks.add('type');
+    }
+    latest.current = next;
+    setValues(next);
+    setFilled(marks);
+    const status = anything ? 'filled' : Object.keys(found).length ? 'already' : 'nothing';
+    setTicket({ status, otherLegs: (result && result.otherLegs) || [] });
+  }
+
+  // "Pildyti iš bilieto": the picked file is read and will be attached
+  function pickTicket(event) {
+    const file = event.currentTarget.files[0];
+    event.currentTarget.value = ''; // the same file can be picked again
+    if (!file) return;
+    if (isLarge(file)) setAskLarge(file);
+    else takeTicket(file);
+  }
+
+  function takeTicket(file) {
+    setFiles((current) => (current.some((other) => other.name === file.name && other.size === file.size) ? current : [...current, file]));
+    fillFromTicket(file);
   }
 
   function errorText(field) {
@@ -133,7 +228,7 @@ function BookingFormFields({ trip, booking }) {
     try {
       const saved = booking ? await updateBooking(booking.id, input) : await createBooking(trip.id, input);
       await reloadBookings(trip.id);
-      if (sharedFiles.length) await attachShared(saved.id);
+      if (files.length) await attachFiles(saved.id);
       navigate(paths.booking(trip.id, saved.id), { replace: true });
     } catch (error) {
       console.error(error);
@@ -144,8 +239,8 @@ function BookingFormFields({ trip, booking }) {
 
   // The booking is already saved: a file that fails only gets a message,
   // so saving again cannot make a second booking
-  async function attachShared(bookingId) {
-    for (const file of sharedFiles) {
+  async function attachFiles(bookingId) {
+    for (const file of files) {
       try {
         await addDocument(trip.id, file, { bookingId });
       } catch (error) {
@@ -153,7 +248,7 @@ function BookingFormFields({ trip, booking }) {
         showToast({ text: error && error.name === 'QuotaExceededError' ? t('documents.noSpace') : t('documents.addFailed', { name: file.name }) });
       }
     }
-    await clearShare().catch((error) => console.error(error));
+    if (fromShare) await clearShare().catch((error) => console.error(error));
     await reloadDocuments(trip.id);
   }
 
@@ -168,7 +263,7 @@ function BookingFormFields({ trip, booking }) {
         <div class="field-row">
           <input
             id=${'booking-' + dateField}
-            class="input"
+            class=${'input' + (filled.has(dateField) ? ' is-filled' : '')}
             type="date"
             aria-label=${t('bookingForm.date')}
             value=${values[dateField]}
@@ -178,7 +273,7 @@ function BookingFormFields({ trip, booking }) {
           />
           <input
             id=${'booking-' + timeField}
-            class="input"
+            class=${'input' + (filled.has(timeField) ? ' is-filled' : '')}
             type="time"
             aria-label=${t('bookingForm.time')}
             value=${values[timeField]}
@@ -197,10 +292,28 @@ function BookingFormFields({ trip, booking }) {
       <h1 class="screen-title screen-head">
         ${booking ? t('bookingForm.editTitle') : t('bookingForm.newTitle')}
       </h1>
-      ${sharedFiles.length > 0 && html`
+      ${!booking && html`
+        <div class="ticket-fill">
+          <label class=${'button ticket-fill-button' + (ticket.status === 'reading' ? ' is-disabled' : '')}>
+            <${TicketIcon} /><span>${t('ticket.fill')}</span>
+            <input type="file" class="visually-hidden" accept="application/pdf,.pdf,image/*"
+              disabled=${ticket.status === 'reading'} onChange=${pickTicket} />
+          </label>
+          ${!ticket.status && html`<p class="muted ticket-fill-hint">${t('ticket.fillHint')}</p>`}
+          ${ticket.status && html`
+            <p class=${'ticket-status is-' + ticket.status} role="status">
+              ${ticket.status === 'reading' && html`<span class="spinner" aria-hidden="true"></span>`}
+              <span>${t(TICKET_STATUS_TEXT[ticket.status])}</span>
+            </p>`}
+          ${ticket.otherLegs.length > 0 && html`
+            <p class="ticket-status is-other" role="status">
+              ${t('ticket.otherFlights', { flights: ticket.otherLegs.map((leg) => `${leg.from} → ${leg.to}, ${formatDate(leg.date, 'short')}`).join('; ') })}
+            </p>`}
+        </div>`}
+      ${files.length > 0 && html`
         <p class="share-attach" role="status">
           <${PaperclipIcon} />
-          <span>${t('bookingForm.sharedFiles', { names: sharedFiles.map((file) => file.name || t('documents.untitled')).join(', ') })}</span>
+          <span>${t('bookingForm.sharedFiles', { names: files.map((file) => file.name || t('documents.untitled')).join(', ') })}</span>
         </p>`}
 
       <form class="form" onSubmit=${save} noValidate>
@@ -212,7 +325,7 @@ function BookingFormFields({ trip, booking }) {
                 type="button"
                 key=${type}
                 role="radio"
-                class="type-option"
+                class=${'type-option' + (values.type === type && filled.has('type') ? ' is-filled' : '')}
                 aria-checked=${values.type === type}
                 onClick=${() => set('type', type)}
               >
@@ -225,7 +338,7 @@ function BookingFormFields({ trip, booking }) {
         <${Field} id="booking-title" label=${t('bookingForm.title')} error=${errorText('title')}>
           <input
             id="booking-title"
-            class="input"
+            class=${'input' + (filled.has('title') ? ' is-filled' : '')}
             type="text"
             value=${values.title}
             placeholder=${t('bookingForm.titlePlaceholder')}
@@ -242,7 +355,7 @@ function BookingFormFields({ trip, booking }) {
         <${Field} id="booking-provider" label=${t('bookingForm.provider')}>
           <input
             id="booking-provider"
-            class="input"
+            class=${'input' + (filled.has('provider') ? ' is-filled' : '')}
             type="text"
             value=${values.provider}
             placeholder=${t('bookingForm.providerPlaceholder')}
@@ -254,7 +367,7 @@ function BookingFormFields({ trip, booking }) {
         <${Field} id="booking-code" label=${t('bookingForm.code')}>
           <input
             id="booking-code"
-            class="input input-code"
+            class=${'input input-code' + (filled.has('confirmationCode') ? ' is-filled' : '')}
             type="text"
             value=${values.confirmationCode}
             placeholder=${t('bookingForm.codePlaceholder')}
@@ -268,7 +381,7 @@ function BookingFormFields({ trip, booking }) {
         <${Field} id="booking-address" label=${t('bookingForm.address')}>
           <input
             id="booking-address"
-            class="input"
+            class=${'input' + (filled.has('address') ? ' is-filled' : '')}
             type="text"
             value=${values.address}
             placeholder=${t('bookingForm.addressPlaceholder')}
@@ -281,7 +394,7 @@ function BookingFormFields({ trip, booking }) {
           <${Field} id="booking-price" label=${t('bookingForm.price')} error=${errorText('price')}>
             <input
               id="booking-price"
-              class="input"
+              class=${'input' + (filled.has('priceText') ? ' is-filled' : '')}
               type="text"
               inputmode="decimal"
               value=${values.priceText}
@@ -293,7 +406,7 @@ function BookingFormFields({ trip, booking }) {
           <${Field} id="booking-currency" label=${t('bookingForm.currency')}>
             <select
               id="booking-currency"
-              class="input"
+              class=${'input' + (filled.has('currency') ? ' is-filled' : '')}
               value=${values.currency}
               onChange=${(event) => set('currency', event.currentTarget.value)}
             >
@@ -306,7 +419,7 @@ function BookingFormFields({ trip, booking }) {
         <${Field} id="booking-note" label=${t('bookingForm.note')}>
           <textarea
             id="booking-note"
-            class="input textarea"
+            class=${'input textarea' + (filled.has('note') ? ' is-filled' : '')}
             rows="3"
             value=${values.note}
             onInput=${(event) => set('note', event.currentTarget.value)}
@@ -323,6 +436,14 @@ function BookingFormFields({ trip, booking }) {
           </button>
         </div>
       </form>
+      <${ConfirmDialog}
+        open=${!!askLarge}
+        title=${t('documents.largeTitle')}
+        text=${askLarge ? t('documents.largeText', { name: askLarge.name, size: formatFileSize(askLarge.size) }) : ''}
+        confirmLabel=${t('documents.largeConfirm')}
+        onCancel=${() => setAskLarge(null)}
+        onConfirm=${() => { const file = askLarge; setAskLarge(null); takeTicket(file); }}
+      />
     </section>`;
 }
 
